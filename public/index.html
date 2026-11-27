@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Social Money Nest | Task &amp; earning dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"> <span class="brand-icon">S</span><span>Social <span class="brand-accent">Money</span> Nest<small>EARN. GROW. THRIVE.</small></span></a>
+    <nav><a href="#plans">Plans</a><a href="#how">How It Works</a><button class="nav-login" data-open="login">Login <span>↗</span></button><button class="nav-advertiser" data-open="advertiser-login">Advertise With Us</button></nav>
+  </header>
+  <main id="app">
+    <div id="landing">
+      <section class="hero wrap">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="live-dot"></span> Social Media Tasks Marketplace</div>
+          <h1>Every Day's Work,<br><em>Every Day Earning.</em></h1>
+          <p>Complete engaging social media tasks from your chosen plan, track your progress, and earn daily rewards. Work with top brands and creators on social campaigns.</p>
+          <div class="hero-actions"><a class="button primary" href="#plans">View Plans <span>↗</span></a><button class="button nav-login" data-open="login">Login</button><button class="button advertiser" data-open="advertiser-login">Advertise With Us</button></div>
+          <div class="hero-note"><span class="check-icon">✓</span> Payments verified after task completion on social media</div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <svg viewBox="0 0 400 350" class="hero-art-svg">
+            <!-- Background -->
+            <defs>
+              <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" style="stop-color:#f0fdf4;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#dcfce7;stop-opacity:1" />
+              </linearGradient>
+              <linearGradient id="coinGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" style="stop-color:#fbbf24;stop-opacity:1" />
+                <stop offset="100%" style="stop-color:#f59e0b;stop-opacity:1" />
+              </linearGradient>
+            </defs>
+            <rect width="400" height="350" fill="url(#bgGradient)" rx="20"/>
+            
+            <!-- Floating coins -->
+            <circle cx="80" cy="60" r="25" fill="url(#coinGradient)" opacity="0.9"/>
+            <text x="80" y="68" text-anchor="middle" font-size="20" font-weight="bold" fill="white">₹</text>
+            
+            <circle cx="300" cy="80" r="20" fill="#10b981" opacity="0.8"/>
+            <text x="300" y="87" text-anchor="middle" font-size="16" font-weight="bold" fill="white">$</text>
+            
+            <circle cx="340" cy="200" r="22" fill="url(#coinGradient)" opacity="0.85"/>
+            <text x="340" y="208" text-anchor="middle" font-size="18" font-weight="bold" fill="white">₹</text>
+            
+            <!-- Upward arrow -->
+            <g transform="translate(200, 100)">
+              <line x1="0" y1="80" x2="0" y2="0" stroke="#059669" stroke-width="4" stroke-linecap="round"/>
+              <polygon points="0,0 -8,-15 8,-15" fill="#059669"/>
+            </g>
+            
+            <!-- Wallet/Payment card -->
+            <rect x="60" y="180" width="90" height="60" rx="8" fill="#3b82f6" opacity="0.9"/>
+            <rect x="65" y="185" width="80" height="8" fill="#93c5fd"/>
+            <circle cx="130" cy="220" r="8" fill="#93c5fd"/>
+            
+            <!-- Bars showing growth -->
+            <g>
+              <rect x="250" y="260" width="20" height="40" fill="#10b981" rx="4"/>
+              <rect x="280" y="240" width="20" height="60" fill="#34d399" rx="4"/>
+              <rect x="310" y="220" width="20" height="80" fill="#6ee7b7" rx="4"/>
+            </g>
+            
+            <!-- Sparkles -->
+            <circle cx="120" cy="140" r="2" fill="#f59e0b"/>
+            <circle cx="280" cy="260" r="2" fill="#f59e0b"/>
+            <circle cx="90" cy="250" r="2" fill="#10b981"/>
+            <circle cx="350" cy="150" r="2" fill="#10b981"/>
+            
+            <!-- Social Media Icons Row -->
+            <g id="social-icons">
+              <!-- Instagram -->
+              <rect x="15" y="310" width="28" height="28" rx="6" fill="#E1306C" opacity="0.9"/>
+              <circle cx="29" cy="324" r="6" fill="none" stroke="white" stroke-width="1.5"/>
+              <circle cx="29" cy="324" r="2" fill="white"/>
+              
+              <!-- Facebook -->
+              <rect x="52" y="310" width="28" height="28" rx="4" fill="#1877F2" opacity="0.9"/>
+              <text x="61" y="328" font-size="16" font-weight="bold" fill="white">f</text>
+              
+              <!-- YouTube -->
+              <rect x="89" y="310" width="28" height="28" rx="4" fill="#FF0000" opacity="0.9"/>
+              <text x="102" y="327" font-size="10" font-weight="bold" fill="white">▶</text>
+              
+              <!-- WhatsApp -->
+              <rect x="126" y="310" width="28" height="28" rx="6" fill="#25D366" opacity="0.9"/>
+              <text x="140" y="327" font-size="12" font-weight="bold" fill="white">W</text>
+              
+              <!-- TikTok -->
+              <rect x="163" y="310" width="28" height="28" rx="6" fill="#000000" opacity="0.9"/>
+              <text x="177" y="327" font-size="10" font-weight="bold" fill="white">◐</text>
+              
+              <!-- Snapchat -->
+              <rect x="200" y="310" width="28" height="28" rx="6" fill="#FFFC00" opacity="0.9"/>
+              <circle cx="214" cy="324" r="8" fill="none" stroke="#000000" stroke-width="1.5"/>
+              <circle cx="214" cy="324" r="1.5" fill="#000000"/>
+              
+              <!-- Twitter -->
+              <rect x="237" y="310" width="28" height="28" rx="4" fill="#1DA1F2" opacity="0.9"/>
+              <text x="250" y="327" font-size="12" font-weight="bold" fill="white">𝕏</text>
+            </g>
+          </svg>
+        </div>
+      </section>
+      <section class="strip"><div class="wrap strip-inner"><span>Social Media Focus</span><i></i><span>Daily Tasks</span><i></i><span>Easy Tracking</span><i></i><span>Quick Payouts</span></div></section>
+      
+      <!-- Stats Section -->
+      <section class="stats-section">
+        <div class="wrap">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-number">10k+</div>
+              <div class="stat-label">Happy Customers</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-number">500+</div>
+              <div class="stat-label">Happy Clients</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-number">99%</div>
+              <div class="stat-label">Satisfaction Rate</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-number">24/7</div>
+              <div class="stat-label">Support Available</div>
+            </div>
+          </div>
+        </div>
+      </section>
+      
+      <section class="section wrap" id="plans">
+        <div class="section-heading"><div><div class="eyebrow">01 / Choose Your Plan</div><h2>Social Media Tasks Waiting for You</h2><p>Select your preferred plan and join our community of social media workers. Get access to exclusive campaigns from top brands.</p></div><span class="section-mark">✳</span></div>
+        <div class="plan-grid" id="plan-cards"></div>
+        <p class="fineprint">Earnings are only credited for approved tasks. If no tasks are approved within 10 days, your ID will be deactivated; renewal fee is 30% of the plan. *Withdrawal time is a manual payment target, not guaranteed.</p>
+      </section>
+      <section class="section how-section" id="how"><div class="wrap"><div class="eyebrow">02 / Easy Start</div><h2>Start Earning From Social Media Tasks</h2><div class="steps"><article><span>01</span><h3>Choose Your Plan</h3><p>Pick a plan that matches your availability and start earning from social media tasks.</p></article><article><span>02</span><h3>Create Your Account</h3><p>Register with your mobile number and get instant access to available tasks.</p></article><article><span>03</span><h3>Complete Social Tasks</h3><p>Like, share, follow, comment and engage with brands on social media. Submit and earn!</p></article></div></div></section>
+      <footer class="wrap footer"><div class="brand"><span class="brand-icon">S</span><span>Social <span class="brand-accent">Money</span> Nest</span></div><span>Every Day, Every Earning.</span><span>© Social Money Nest</span></footer>
+    </div>
+    <div id="dashboard" class="dashboard hidden"></div>
+  </main>
+  <dialog id="auth-dialog">
+    <div class="modal-head"><div><div class="eyebrow">WELCOME TO SOCIAL MONEY NEST</div><h2 id="auth-title">Welcome Back.</h2></div><button class="icon-button" id="close-auth" aria-label="Close">×</button></div>
+    <div class="auth-tabs"><button id="login-tab" class="selected">Login</button><button id="register-tab">Register</button></div>
+    <form id="login-form" class="form"><label>Mobile Number<input name="mobile" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required placeholder="10 digit mobile number"></label><label>Password<input name="password" type="password" required placeholder="Enter your password"></label><button class="button primary full">Login Now ↗</button></form>
+    <form id="register-form" class="form hidden"><label>Full Name<input name="name" maxlength="100" required></label><label>Mobile Number<input name="mobile" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Registration Key<input name="key" required></label><label>Referral Code <small>(Optional)</small><input name="referral"></label><button class="button primary full">Create ID ↗</button><p class="fineprint">Password will be provided by our team. Change it after login.</p></form>
+    <div id="auth-error" class="error" role="alert"></div>
+  </dialog>
+  <dialog id="advertiser-login-dialog">
+    <div class="modal-head"><div><div class="eyebrow">ADVERTISER PORTAL</div><h2>Grow Your Reach</h2></div><button class="icon-button" id="close-advertiser-login" aria-label="Close">×</button></div>
+    <div class="auth-tabs"><button id="advertiser-login-tab" class="selected">Login</button><button id="advertiser-register-tab">Register</button></div>
+    <form id="advertiser-login-form" class="form"><label>Email or Business Name<input name="email" required placeholder="Enter email or business name"></label><label>Password<input name="password" type="password" required placeholder="Enter your password"></label><button class="button primary full">Login ↗</button></form>
+    <form id="advertiser-register-form" class="form hidden"><label>Business Name<input name="business_name" maxlength="100" required></label><label>Email Address<input name="email" type="email" required></label><label>Contact Number<input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Unique Advertiser Key<input name="adv_key" required placeholder="Provided by Social Money Nest admin"></label><button class="button primary full">Create Account ↗</button><p class="fineprint">You'll receive your credentials after verification. Add funds via WhatsApp to start advertising.</p></form>
+    <div id="advertiser-error" class="error" role="alert"></div>
+  </dialog>
+  <dialog id="notice-dialog"><div class="modal-head"><div><div class="eyebrow">Message For You</div><h2>Important Notice</h2></div><button class="icon-button" id="close-notice" aria-label="Close">×</button></div><p id="notice-text"></p><button class="button primary" id="notice-ok">I Understand</button></dialog>
+  <div id="toast" role="status"></div>
+  
+  <!-- Floating Buttons -->
+  <div class="whatsapp-popup" id="whatsapp-popup">
+    <div class="whatsapp-popup-header">
+      <div>
+        <h3>Social Money Nest Support</h3>
+        <p id="whatsapp-status">Typically replies instantly</p>
+      </div>
+      <button class="whatsapp-popup-close" id="close-whatsapp-popup" aria-label="Close">×</button>
+    </div>
+    <div class="whatsapp-popup-body">
+      <p class="whatsapp-popup-message" id="whatsapp-message">Hello! 👋 How can we help you with your social media tasks today?</p>
+      <button class="whatsapp-popup-btn" id="send-whatsapp">Send Message via WhatsApp</button>
+    </div>
+  </div>
+  
+  <div class="floating-buttons">
+    <a class="float-btn float-btn-whatsapp" id="whatsapp-btn" title="Chat with us on WhatsApp" href="https://wa.me/916269065434?text=Hello%20Social%20Money%20Nest" target="_blank" rel="noopener noreferrer">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M14 2C7.37 2 2 7.37 2 14C2 16.17 2.59 18.21 3.63 19.95L2.3 25.19C2.04 26.1 2.9 27 3.84 26.75L9.1 25.42C10.84 26.42 12.88 27 15 27C21.63 27 27 21.63 27 15C27 8.37 21.63 2 14 2ZM9.5 13C9.5 12.17 10.17 11.5 11 11.5C11.83 11.5 12.5 12.17 12.5 13C12.5 13.83 11.83 14.5 11 14.5C10.17 14.5 9.5 13.83 9.5 13ZM14 13C14 12.17 14.67 11.5 15.5 11.5C16.33 11.5 17 12.17 17 13C17 13.83 16.33 14.5 15.5 14.5C14.67 14.5 14 13.83 14 13ZM18.5 13C18.5 12.17 19.17 11.5 20 11.5C20.83 11.5 21.5 12.17 21.5 13C21.5 13.83 20.83 14.5 20 14.5C19.17 14.5 18.5 13.83 18.5 13Z" fill="white"/>
+      </svg>
+    </a>
+  </div>
+</body>
+</html>
