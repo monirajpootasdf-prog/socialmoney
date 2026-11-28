@@ -30,11 +30,24 @@ function passwordMatches(password, stored) {
   const expected = Buffer.from(digest, 'hex');
   return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
 }
+function temporaryPassword() {
+  const pools = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!@#$%^&*()-_=+[]{}'];
+  const all = pools.join('');
+  const characters = pools.map(pool => pool[crypto.randomInt(pool.length)]);
+  while (characters.length < 16) characters.push(all[crypto.randomInt(all.length)]);
+  for (let index = characters.length - 1; index > 0; index--) {
+    const swap = crypto.randomInt(index + 1);
+    [characters[index], characters[swap]] = [characters[swap], characters[index]];
+  }
+  return characters.join('');
+}
 const now = () => new Date().toISOString();
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const expired = user => Date.now() - Date.parse(user.last_activity) >= 10 * 86400000;
 const text = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max;
 const integer = value => Number.isSafeInteger(Number(value));
+const strongWorkerPassword = value => typeof value === 'string' && value.length >= 8 && value.length <= 200
+  && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9\s]/.test(value);
 
 function createApp(options = {}) {
   const production = process.env.NODE_ENV === 'production';
@@ -69,7 +82,8 @@ function createApp(options = {}) {
       id INTEGER PRIMARY KEY, mobile TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'worker', plan INTEGER, balance INTEGER NOT NULL DEFAULT 0,
       referral_code TEXT UNIQUE, referred_by INTEGER REFERENCES users(id), last_activity TEXT NOT NULL,
-      notice TEXT NOT NULL DEFAULT '', blocked INTEGER NOT NULL DEFAULT 0, deleted_at TEXT, created_at TEXT NOT NULL
+      notice TEXT NOT NULL DEFAULT '', blocked INTEGER NOT NULL DEFAULT 0, deleted_at TEXT,
+      must_change_password INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires TEXT NOT NULL
@@ -131,6 +145,9 @@ function createApp(options = {}) {
   if (!userColumns.some(column => column.name === 'deleted_at')) {
     db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT');
   }
+  if (!userColumns.some(column => column.name === 'must_change_password')) {
+    db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
+  }
   const taskColumns = db.prepare('PRAGMA table_info(tasks)').all();
   if (!taskColumns.some(column => column.name === 'link')) {
     db.exec("ALTER TABLE tasks ADD COLUMN link TEXT NOT NULL DEFAULT ''");
@@ -180,6 +197,9 @@ function createApp(options = {}) {
     const user = session && get(`SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id
       WHERE s.token=? AND s.expires>? AND (u.role!='worker' OR (u.blocked=0 AND u.deleted_at IS NULL))`, hash(session), now());
     if (!user) return res.status(401).json({ error: 'Please log in.' });
+    if (user.role === 'worker' && user.must_change_password && !['/api/me', '/api/password', '/api/logout'].includes(req.path)) {
+      return res.status(403).json({ error: 'Change your temporary password before continuing.' });
+    }
     req.user = user;
     next();
   }
@@ -219,7 +239,7 @@ function createApp(options = {}) {
   });
   app.post('/api/register', rateLimit, (req, res) => {
     const { mobile, name, key, password, referral } = req.body;
-    if (!/^\d{10}$/.test(mobile || '') || !text(name, 100) || !text(key, 100) || typeof password !== 'string' || !/^\d{8}$/.test(password) || (referral && !text(referral, 100))) return res.status(400).json({ error: 'Enter a valid name, 10-digit mobile number, registration key, and an 8-digit password.' });
+    if (!/^\d{10}$/.test(mobile || '') || !text(name, 100) || !text(key, 100) || !strongWorkerPassword(password) || (referral && !text(referral, 100))) return res.status(400).json({ error: 'Use a valid name, mobile number, registration key, and a password of at least 8 characters with uppercase, lowercase, a number, and a symbol.' });
     if (get('SELECT id FROM users WHERE mobile=?', mobile)) return res.status(409).json({ error: 'This mobile number is already registered.' });
     const result = transaction(() => {
       const k = get("SELECT * FROM registration_keys WHERE key_hash=? AND kind='registration' AND used_at IS NULL", hash(key.trim()));
@@ -273,22 +293,24 @@ function createApp(options = {}) {
   app.post('/api/password', auth, (req, res) => {
     const { current, password } = req.body;
     const validNewPassword = req.user.role === 'worker'
-      ? typeof password === 'string' && /^\d{8}$/.test(password)
+      ? strongWorkerPassword(password)
       : typeof password === 'string' && password.length >= 12 && password.length <= 200;
     if (typeof current !== 'string' || current.length > 200 || !passwordMatches(current, req.user.password) || !validNewPassword) {
-      const passwordRequirement = req.user.role === 'worker' ? 'an 8-digit password.' : 'a password with at least 12 characters.';
+      const passwordRequirement = req.user.role === 'worker'
+        ? 'a password with at least 8 characters, uppercase, lowercase, a number, and a symbol.'
+        : 'a password with at least 12 characters.';
       return res.status(400).json({ error: `Enter the correct current password and ${passwordRequirement}` });
     }
     transaction(() => {
-      run('UPDATE users SET password=? WHERE id=?', passwordHash(password), req.user.id);
+      run('UPDATE users SET password=?,must_change_password=0 WHERE id=?', passwordHash(password), req.user.id);
       run('DELETE FROM sessions WHERE user_id=?', req.user.id);
     });
     res.clearCookie('session', { path: '/' });
     res.json({ ok: true });
   });
   app.get('/api/me', auth, (req, res) => {
-    const { id, mobile, name, role, plan, balance, referral_code, last_activity, notice } = req.user;
-    res.json({ id, mobile, name, role, plan, balance, referral_code, last_activity, notice, expired: role === 'worker' && expired(req.user) });
+    const { id, mobile, name, role, plan, balance, referral_code, last_activity, notice, must_change_password } = req.user;
+    res.json({ id, mobile, name, role, plan, balance, referral_code, last_activity, notice, must_change_password: Boolean(must_change_password), expired: role === 'worker' && expired(req.user) });
   });
   app.get('/api/worker', auth, worker, (req, res) => {
     const user = req.user;
@@ -479,6 +501,18 @@ function createApp(options = {}) {
     const result = run("UPDATE users SET notice=? WHERE id=? AND role='worker'", req.body.notice.trim(), req.params.id);
     if (!result.changes) return res.status(404).json({ error: 'Worker not found.' });
     res.json({ ok: true });
+  });
+  app.post('/api/admin/users/:id/reset-password', auth, admin, (req, res) => {
+    const userId = Number(req.params.id);
+    if (!Number.isSafeInteger(userId) || userId < 1) return res.status(404).json({ error: 'Worker not found.' });
+    const user = get("SELECT id FROM users WHERE id=? AND role='worker' AND deleted_at IS NULL", userId);
+    if (!user) return res.status(404).json({ error: 'Worker not found.' });
+    const password = temporaryPassword();
+    transaction(() => {
+      run('UPDATE users SET password=?,must_change_password=1 WHERE id=?', passwordHash(password), userId);
+      run('DELETE FROM sessions WHERE user_id=?', userId);
+    });
+    res.json({ temporaryPassword: password });
   });
   app.post('/api/admin/users/:id/block', auth, admin, (req, res) => {
     const userId = Number(req.params.id);

@@ -28,6 +28,7 @@ test('migrates existing databases for worker controls and task links', t => {
   const taskColumns = db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name);
   assert.ok(userColumns.includes('blocked'));
   assert.ok(userColumns.includes('deleted_at'));
+  assert.ok(userColumns.includes('must_change_password'));
   assert.ok(taskColumns.includes('link'));
 });
 
@@ -104,9 +105,10 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.ok(bulkKeys.keys.every(item => !Object.hasOwn(item, 'password')));
   assert.equal((await post('/api/admin/keys', { kind: 'registration', plan: 999, count: 101 }, admin)).status, 400);
   assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key })).status, 400);
-  assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password: '1234567' })).status, 400);
-  assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password: '1234567a' })).status, 400);
-  const firstPassword = '12345678';
+  for (const password of ['A1a!xyz', 'lowercase123!', 'UPPERCASE123!', 'Mixedcase!!', 'Mixedcase123']) {
+    assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password })).status, 400);
+  }
+  const firstPassword = 'WorkerPass123!';
   assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password: firstPassword })).status, 200);
   assert.equal((await post('/api/admin/login', { mobile: '9111111111', password: firstPassword })).status, 401);
   assert.equal((await post('/api/register', { mobile: '9222222222', name: 'Second', key: key1.key, password: firstPassword })).status, 400);
@@ -115,10 +117,11 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.match(await workerAdminPage.text(), /Admin Login/);
   const firstMe = (await request('/api/me', { cookie: first })).result;
   const key2 = (await post('/api/admin/keys', { kind: 'registration', plan: 1999 }, admin)).result;
-  const secondPassword = '87654321';
+  const secondPassword = 'SecondPass456!';
   assert.equal((await post('/api/register', { mobile: '9222222222', name: 'Second', key: key2.key, password: secondPassword, referral: firstMe.referral_code })).status, 200);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 100);
   const second = (await post('/api/login', { mobile: '9222222222', password: secondPassword })).cookie;
+  const secondMe = (await request('/api/me', { cookie: second })).result;
   const keyHistory = (await request('/api/admin', { cookie: admin })).result.keys;
   const redeemedKey = keyHistory.find(item => item.key === key1.key);
   assert.equal(redeemedKey.used_at !== null, true);
@@ -201,10 +204,26 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const finalAdminData = (await request('/api/admin', { cookie: admin })).result;
   assert.equal(finalAdminData.users.some(user => user.id === workerId), false);
   assert.ok(finalAdminData.ledger.some(entry => entry.mobile === '9111111111'));
-  assert.equal((await post('/api/password', { current: secondPassword, password: '1234567a' }, second)).status, 400);
-  assert.equal((await post('/api/password', { current: secondPassword, password: '13579246' }, second)).status, 200);
+  const reset = await post(`/api/admin/users/${secondMe.id}/reset-password`, {}, admin);
+  assert.equal(reset.status, 200);
+  const temporaryPassword = reset.result.temporaryPassword;
+  assert.match(temporaryPassword, /[A-Z]/);
+  assert.match(temporaryPassword, /[a-z]/);
+  assert.match(temporaryPassword, /\d/);
+  assert.match(temporaryPassword, /[^A-Za-z0-9\s]/);
+  assert.notEqual(db.prepare('SELECT password FROM users WHERE id=?').get(secondMe.id).password, temporaryPassword);
+  assert.equal((await request('/api/me', { cookie: second })).status, 401);
+  const temporaryLogin = await post('/api/login', { mobile: '9222222222', password: temporaryPassword });
+  assert.equal(temporaryLogin.status, 200);
+  assert.equal((await request('/api/me', { cookie: temporaryLogin.cookie })).result.must_change_password, true);
+  assert.equal((await request('/api/worker', { cookie: temporaryLogin.cookie })).status, 403);
+  assert.equal((await post('/api/password', { current: temporaryPassword, password: 'WeakPass123' }, temporaryLogin.cookie)).status, 400);
+  assert.equal((await post('/api/password', { current: temporaryPassword, password: 'UpdatedPass789!' }, temporaryLogin.cookie)).status, 200);
   assert.equal((await post('/api/login', { mobile: '9222222222', password: secondPassword })).status, 401);
-  assert.equal((await post('/api/login', { mobile: '9222222222', password: '13579246' })).status, 200);
+  assert.equal((await post('/api/login', { mobile: '9222222222', password: temporaryPassword })).status, 401);
+  const updatedLogin = await post('/api/login', { mobile: '9222222222', password: 'UpdatedPass789!' });
+  assert.equal(updatedLogin.status, 200);
+  assert.equal((await request('/api/me', { cookie: updatedLogin.cookie })).result.must_change_password, false);
   assert.equal((await post('/api/password', { current: 'a-secure-admin-password', password: '13579246' }, admin)).status, 400);
   assert.equal((await post('/api/password', { current: 'a-secure-admin-password', password: 'another-secure-admin-pass' }, admin)).status, 200);
   assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
