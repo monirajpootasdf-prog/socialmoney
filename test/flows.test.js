@@ -27,6 +27,11 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const admin = (await post('/api/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).cookie;
   assert.ok(admin);
   const key1 = (await post('/api/admin/keys', { kind: 'registration', plan: 999 }, admin)).result;
+  const bulkKeys = (await post('/api/admin/keys', { kind: 'registration', plan: 1999, count: 3 }, admin)).result;
+  assert.equal(bulkKeys.count, 3);
+  assert.equal(bulkKeys.keys.length, 3);
+  assert.equal(new Set(bulkKeys.keys.map(item => item.key)).size, 3);
+  assert.equal((await post('/api/admin/keys', { kind: 'registration', plan: 999, count: 101 }, admin)).status, 400);
   assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key })).status, 200);
   assert.equal((await post('/api/register', { mobile: '9222222222', name: 'Second', key: key1.key })).status, 400);
   const first = (await post('/api/login', { mobile: '9111111111', password: key1.password })).cookie;

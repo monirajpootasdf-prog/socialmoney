@@ -326,6 +326,10 @@ function createApp(options = {}) {
   });
   app.post('/api/admin/keys', auth, admin, (req, res) => {
     const { kind } = req.body;
+    const count = kind === 'registration' ? Number(req.body.count ?? 1) : 1;
+    if (!Number.isInteger(count) || count < 1 || count > 100) {
+      return res.status(400).json({ error: 'Key की संख्या 1 से 100 के बीच चुनें।' });
+    }
     let plan = planFor(req.body.plan);
     let user = null;
     if (kind === 'renewal') {
@@ -334,10 +338,27 @@ function createApp(options = {}) {
       plan = planFor(user.plan);
     } else if (kind !== 'registration') return res.status(400).json({ error: 'गलत key प्रकार।' });
     if (!plan) return res.status(400).json({ error: 'सही प्लान चुनें।' });
-    const key = token();
-    const password = kind === 'registration' ? token().slice(0, 16) : null;
-    run('INSERT INTO registration_keys (key_hash,kind,plan,user_id,password,created_at) VALUES (?,?,?,?,?,?)', hash(key), kind, plan.price, user ? user.id : null, password ? passwordHash(password) : null, now());
-    res.json({ key, password, amount: kind === 'renewal' ? plan.price * 30 / 100 : plan.price });
+    const keys = [];
+    db.exec('BEGIN');
+    try {
+      for (let i = 0; i < count; i++) {
+        const key = token();
+        const password = kind === 'registration' ? token().slice(0, 16) : null;
+        run('INSERT INTO registration_keys (key_hash,kind,plan,user_id,password,created_at) VALUES (?,?,?,?,?,?)', hash(key), kind, plan.price, user ? user.id : null, password ? passwordHash(password) : null, now());
+        keys.push({ key, password });
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    res.json({
+      key: keys.length === 1 ? keys[0].key : undefined,
+      password: keys.length === 1 ? keys[0].password : undefined,
+      keys,
+      count: keys.length,
+      amount: kind === 'renewal' ? plan.price * 30 / 100 : plan.price
+    });
   });
   app.post('/api/admin/tasks', auth, admin, (req, res) => {
     const { date, title, instructions, screenshot } = req.body;
@@ -521,8 +542,9 @@ function createApp(options = {}) {
   return { app, db };
 }
 if (require.main === module) {
-  const { app } = createApp({ whatsapp: '916269065434' });
+  const { app } = createApp();
   const port = Number(process.env.PORT || 3000);
-  app.listen(port, '127.0.0.1', () => console.log(`Listening on http://127.0.0.1:${port}`));
+  const host = process.env.HOST || '127.0.0.1';
+  app.listen(port, host, () => console.log(`Listening on http://${host}:${port}`));
 }
 module.exports = { createApp, plans, expired };
