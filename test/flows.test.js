@@ -24,6 +24,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
     return { status: response.status, result, cookie: response.headers.get('set-cookie')?.split(';')[0] };
   }
   const post = (url, body, cookie) => request(url, { method: 'POST', body, cookie });
+  assert.equal((await request('/api/config')).result.whatsapp, '916269065434');
   const adminPage = await fetch(base + '/admin');
   assert.equal(adminPage.status, 200);
   assert.match(await adminPage.text(), /Admin Login/);

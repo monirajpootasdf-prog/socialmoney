@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const defaultWhatsAppNumber = '916269065434';
 const plans = [
   { price: 999, tasks: 2, daily: 20, days: 5 },
   { price: 1999, tasks: 3, daily: 40, days: 4 },
@@ -39,7 +40,7 @@ function createApp(options = {}) {
   const dir = options.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
   const production = process.env.NODE_ENV === 'production';
   const origin = options.origin || process.env.APP_ORIGIN;
-  const whatsapp = options.whatsapp || process.env.WHATSAPP_NUMBER || '';
+  const whatsapp = options.whatsapp || process.env.WHATSAPP_NUMBER || defaultWhatsAppNumber;
   if (production && (!origin || !/^https:\/\//.test(origin))) throw new Error('Production requires an HTTPS APP_ORIGIN.');
   if (whatsapp && !/^[1-9]\d{9,14}$/.test(whatsapp)) throw new Error('WHATSAPP_NUMBER must include country code and digits only.');
   fs.mkdirSync(dir, { recursive: true });
