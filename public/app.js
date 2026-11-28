@@ -60,7 +60,10 @@ function table(headers, rows) {
 }
 function planOptions() { return config.plans.map(p => `<option value="${p.price}">${money(p.price)}</option>`).join(''); }
 function formsAccount() {
-  return `<div class="panel"><h3>Change Password</h3><form class="form" data-form="password"><label>Current password<input type="password" name="current" required></label><label>New password (at least 12 characters)<input type="password" name="password" minlength="12" maxlength="200" required></label><button class="button primary">Change password</button></form></div>`;
+  const newPasswordField = me.role === 'worker'
+    ? '<label>New 8-digit password<input type="password" name="password" inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" required></label>'
+    : '<label>New password (at least 12 characters)<input type="password" name="password" minlength="12" maxlength="200" required></label>';
+  return `<div class="panel"><h3>Change Password</h3><form class="form" data-form="password"><label>Current password<input type="password" name="current" required></label>${newPasswordField}<button class="button primary">Change password</button></form></div>`;
 }
 function workerView() {
   const p = config.plans.find(x => x.price === me.plan);

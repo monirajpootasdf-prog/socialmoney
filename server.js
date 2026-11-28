@@ -37,14 +37,33 @@ const text = (value, max = 500) => typeof value === 'string' && value.trim().len
 const integer = value => Number.isSafeInteger(Number(value));
 
 function createApp(options = {}) {
-  const dir = options.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
   const production = process.env.NODE_ENV === 'production';
+  const defaultDataDir = path.join(__dirname, 'data');
+  const renderDiskDir = '/var/data';
+  const dir = options.dataDir || process.env.DATA_DIR || (production && fs.existsSync(renderDiskDir) ? renderDiskDir : defaultDataDir);
   const origin = options.origin || process.env.APP_ORIGIN;
   const whatsapp = options.whatsapp || process.env.WHATSAPP_NUMBER || defaultWhatsAppNumber;
   if (production && (!origin || !/^https:\/\//.test(origin))) throw new Error('Production requires an HTTPS APP_ORIGIN.');
   if (whatsapp && !/^[1-9]\d{9,14}$/.test(whatsapp)) throw new Error('WHATSAPP_NUMBER must include country code and digits only.');
   fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, 'app.sqlite'));
+  const dbPath = path.join(dir, 'app.sqlite');
+  const legacyDir = options.legacyDataDir || (production && path.resolve(dir) !== path.resolve(defaultDataDir) ? defaultDataDir : null);
+  if (legacyDir && path.resolve(legacyDir) !== path.resolve(dir) && !fs.existsSync(dbPath)) {
+    const legacyDbPath = path.join(legacyDir, 'app.sqlite');
+    if (fs.existsSync(legacyDbPath)) {
+      const tempDbPath = `${dbPath}.migrating`;
+      const tempWalPath = `${dbPath}-wal.migrating`;
+      const legacyWalPath = `${legacyDbPath}-wal`;
+      fs.copyFileSync(legacyDbPath, tempDbPath);
+      if (fs.existsSync(legacyWalPath)) fs.copyFileSync(legacyWalPath, tempWalPath);
+      else if (fs.existsSync(tempWalPath)) fs.unlinkSync(tempWalPath);
+      const walPath = `${dbPath}-wal`;
+      if (fs.existsSync(walPath)) fs.unlinkSync(walPath);
+      if (fs.existsSync(tempWalPath)) fs.renameSync(tempWalPath, walPath);
+      fs.renameSync(tempDbPath, dbPath);
+    }
+  }
+  const db = new DatabaseSync(dbPath);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY, mobile TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL,
@@ -200,7 +219,7 @@ function createApp(options = {}) {
   });
   app.post('/api/register', rateLimit, (req, res) => {
     const { mobile, name, key, password, referral } = req.body;
-    if (!/^\d{10}$/.test(mobile || '') || !text(name, 100) || !text(key, 100) || typeof password !== 'string' || password.length < 12 || password.length > 200 || (referral && !text(referral, 100))) return res.status(400).json({ error: 'Enter a valid name, 10-digit mobile number, registration key, and password with at least 12 characters.' });
+    if (!/^\d{10}$/.test(mobile || '') || !text(name, 100) || !text(key, 100) || typeof password !== 'string' || !/^\d{8}$/.test(password) || (referral && !text(referral, 100))) return res.status(400).json({ error: 'Enter a valid name, 10-digit mobile number, registration key, and an 8-digit password.' });
     if (get('SELECT id FROM users WHERE mobile=?', mobile)) return res.status(409).json({ error: 'This mobile number is already registered.' });
     const result = transaction(() => {
       const k = get("SELECT * FROM registration_keys WHERE key_hash=? AND kind='registration' AND used_at IS NULL", hash(key.trim()));
@@ -253,7 +272,13 @@ function createApp(options = {}) {
   });
   app.post('/api/password', auth, (req, res) => {
     const { current, password } = req.body;
-    if (typeof current !== 'string' || current.length > 200 || !passwordMatches(current, req.user.password) || typeof password !== 'string' || password.length < 12 || password.length > 200) return res.status(400).json({ error: 'Enter the correct current password and a new password with at least 12 characters.' });
+    const validNewPassword = req.user.role === 'worker'
+      ? typeof password === 'string' && /^\d{8}$/.test(password)
+      : typeof password === 'string' && password.length >= 12 && password.length <= 200;
+    if (typeof current !== 'string' || current.length > 200 || !passwordMatches(current, req.user.password) || !validNewPassword) {
+      const passwordRequirement = req.user.role === 'worker' ? 'an 8-digit password.' : 'a password with at least 12 characters.';
+      return res.status(400).json({ error: `Enter the correct current password and ${passwordRequirement}` });
+    }
     transaction(() => {
       run('UPDATE users SET password=? WHERE id=?', passwordHash(password), req.user.id);
       run('DELETE FROM sessions WHERE user_id=?', req.user.id);

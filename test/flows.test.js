@@ -31,6 +31,40 @@ test('migrates existing databases for worker controls and task links', t => {
   assert.ok(taskColumns.includes('link'));
 });
 
+test('copies the previous SQLite database into a new persistent data directory once', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-disk-migration-test-'));
+  const legacyDir = path.join(dir, 'data');
+  const persistentDir = path.join(dir, 'persistent');
+  let legacyDb;
+  let migratedDb;
+  let reopenedDb;
+  t.after(() => {
+    if (reopenedDb) reopenedDb.close();
+    if (migratedDb) migratedDb.close();
+    if (legacyDb) legacyDb.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const legacy = createApp({ dataDir: legacyDir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
+  legacyDb = legacy.db;
+  legacy.db.prepare('INSERT INTO registration_keys (key_hash,kind,plan,key_text,created_at) VALUES (?,?,?,?,?)')
+    .run('legacy-key-hash', 'registration', 999, 'LEGACY-KEY', new Date().toISOString());
+  assert.ok(fs.existsSync(path.join(legacyDir, 'app.sqlite-wal')));
+
+  const migrated = createApp({
+    dataDir: persistentDir,
+    legacyDataDir: legacyDir,
+    adminMobile: '9000000000',
+    adminPassword: 'a-secure-admin-password'
+  });
+  migratedDb = migrated.db;
+  assert.equal(migrated.db.prepare('SELECT key_text FROM registration_keys').get().key_text, 'LEGACY-KEY');
+
+  legacy.db.prepare("UPDATE registration_keys SET key_text='CHANGED-LEGACY-KEY'").run();
+  const reopened = createApp({ dataDir: persistentDir, legacyDataDir: legacyDir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
+  reopenedDb = reopened.db;
+  assert.equal(reopened.db.prepare('SELECT key_text FROM registration_keys').get().key_text, 'LEGACY-KEY');
+});
+
 test('registration, task review, withdrawal, renewal and webinar flows', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-test-'));
   const { app, db } = createApp({ dataDir: dir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
@@ -70,7 +104,9 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.ok(bulkKeys.keys.every(item => !Object.hasOwn(item, 'password')));
   assert.equal((await post('/api/admin/keys', { kind: 'registration', plan: 999, count: 101 }, admin)).status, 400);
   assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key })).status, 400);
-  const firstPassword = 'first-user-secure-password';
+  assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password: '1234567' })).status, 400);
+  assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password: '1234567a' })).status, 400);
+  const firstPassword = '12345678';
   assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password: firstPassword })).status, 200);
   assert.equal((await post('/api/admin/login', { mobile: '9111111111', password: firstPassword })).status, 401);
   assert.equal((await post('/api/register', { mobile: '9222222222', name: 'Second', key: key1.key, password: firstPassword })).status, 400);
@@ -79,7 +115,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.match(await workerAdminPage.text(), /Admin Login/);
   const firstMe = (await request('/api/me', { cookie: first })).result;
   const key2 = (await post('/api/admin/keys', { kind: 'registration', plan: 1999 }, admin)).result;
-  const secondPassword = 'second-user-secure-password';
+  const secondPassword = '87654321';
   assert.equal((await post('/api/register', { mobile: '9222222222', name: 'Second', key: key2.key, password: secondPassword, referral: firstMe.referral_code })).status, 200);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 100);
   const second = (await post('/api/login', { mobile: '9222222222', password: secondPassword })).cookie;
@@ -159,4 +195,12 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const finalAdminData = (await request('/api/admin', { cookie: admin })).result;
   assert.equal(finalAdminData.users.some(user => user.id === workerId), false);
   assert.ok(finalAdminData.ledger.some(entry => entry.mobile === '9111111111'));
+  assert.equal((await post('/api/password', { current: secondPassword, password: '1234567a' }, second)).status, 400);
+  assert.equal((await post('/api/password', { current: secondPassword, password: '13579246' }, second)).status, 200);
+  assert.equal((await post('/api/login', { mobile: '9222222222', password: secondPassword })).status, 401);
+  assert.equal((await post('/api/login', { mobile: '9222222222', password: '13579246' })).status, 200);
+  assert.equal((await post('/api/password', { current: 'a-secure-admin-password', password: '13579246' }, admin)).status, 400);
+  assert.equal((await post('/api/password', { current: 'a-secure-admin-password', password: 'another-secure-admin-pass' }, admin)).status, 200);
+  assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
+  assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'another-secure-admin-pass' })).status, 200);
 });

@@ -66,3 +66,8 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 .admin-login-card .back-link{display:inline-block;margin-top:20px;color:var(--primary-blue);font-weight:700}
 .admin-login-card .error{min-height:20px}
 @media(max-width:700px){.admin-login-page{min-height:calc(100vh - 60px)}.admin-login-card{padding:28px 22px}}
+
+.dash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+.dash-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
+.dash-actions .button{min-width:112px;min-height:54px;border-radius:12px}
+@media(max-width:700px){.dash-head{flex-direction:column;gap:16px}.dash-actions{width:100%}.dash-actions .button{flex:1}}
