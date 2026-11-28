@@ -5,7 +5,31 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { createApp } = require('../server');
+
+test('migrates existing databases for worker controls and task links', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-migration-test-'));
+  const legacyDb = new DatabaseSync(path.join(dir, 'app.sqlite'));
+  legacyDb.exec(`CREATE TABLE users (
+    id INTEGER PRIMARY KEY, mobile TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'worker', plan INTEGER, balance INTEGER NOT NULL DEFAULT 0,
+    referral_code TEXT UNIQUE, referred_by INTEGER REFERENCES users(id), last_activity TEXT NOT NULL,
+    notice TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+  );
+  CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY, date TEXT NOT NULL, plan INTEGER NOT NULL, title TEXT NOT NULL,
+    instructions TEXT NOT NULL, reward INTEGER NOT NULL, screenshot INTEGER NOT NULL DEFAULT 0
+  );`);
+  legacyDb.close();
+  const { db } = createApp({ dataDir: dir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
+  t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const userColumns = db.prepare('PRAGMA table_info(users)').all().map(column => column.name);
+  const taskColumns = db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name);
+  assert.ok(userColumns.includes('blocked'));
+  assert.ok(userColumns.includes('deleted_at'));
+  assert.ok(taskColumns.includes('link'));
+});
 
 test('registration, task review, withdrawal, renewal and webinar flows', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-test-'));
@@ -66,12 +90,15 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(keyHistory.find(item => item.key === bulkKeys.keys[0].key).used_at, null);
   assert.equal((await request('/api/admin', { cookie: first })).status, 403);
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-  const task = { plan: 999, date: day, title: 'Test task', instructions: 'Complete it', reward: 10, screenshot: true };
+  const task = { plan: 999, date: day, title: 'Test task', instructions: 'Complete it', reward: 10, screenshot: true, link: 'https://example.com/task' };
+  assert.equal((await post('/api/admin/tasks', { ...task, link: 'javascript:alert(1)' }, admin)).status, 400);
   assert.equal((await post('/api/admin/tasks', task, admin)).status, 200);
   assert.equal((await post('/api/admin/tasks', { ...task, reward: 11 }, admin)).status, 400);
   assert.equal((await post('/api/admin/tasks', { ...task, reward: 9 }, admin)).status, 400);
   assert.equal((await post('/api/admin/tasks', { ...task, date: '2099-02-31' }, admin)).status, 400);
-  const taskId = (await request('/api/worker', { cookie: first })).result.tasks[0].id;
+  const workerTasks = (await request('/api/worker', { cookie: first })).result.tasks;
+  assert.equal(workerTasks[0].link, task.link);
+  const taskId = workerTasks[0].id;
   assert.equal((await post(`/api/tasks/${taskId}/submit`, new FormData(), first)).status, 400);
   const screenshot = new FormData();
   screenshot.append('screenshot', new Blob(['image'], { type: 'image/png' }), 'proof.png');
@@ -99,7 +126,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/renew', { key: renewal.key }, first)).status, 200);
   assert.equal((await request('/api/me', { cookie: first })).result.expired, false);
   assert.equal((await post('/api/renew', { key: renewal.key }, first)).status, 400);
-  assert.equal((await post('/api/admin/tasks', { ...task, plan: 1999, reward: 13, screenshot: false }, admin)).status, 200);
+  assert.equal((await post('/api/admin/tasks', { ...task, plan: 1999, reward: 13, screenshot: false, link: '' }, admin)).status, 200);
   const secondTask = (await request('/api/worker', { cookie: second })).result.tasks[0];
   assert.equal((await post(`/api/tasks/${secondTask.id}/submit`, new FormData(), second)).status, 200);
   db.prepare('UPDATE users SET last_activity=? WHERE mobile=?').run(new Date(Date.now() - 11 * 86400000).toISOString(), '9222222222');
@@ -120,4 +147,16 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(summary.payout, 0);
   const invalidOrigin = await fetch(base + '/api/login', { method: 'POST', headers: { origin: 'https://wrong.example', 'content-type': 'application/json' }, body: '{}' });
   assert.equal(invalidOrigin.status, 403);
+  const workerId = firstMe.id;
+  assert.equal((await post(`/api/admin/users/${workerId}/block`, { blocked: true }, admin)).status, 200);
+  assert.equal((await request('/api/me', { cookie: first })).status, 401);
+  assert.equal((await post('/api/login', { mobile: '9111111111', password: firstPassword })).status, 401);
+  assert.equal((await post(`/api/admin/users/${workerId}/block`, { blocked: false }, admin)).status, 200);
+  const unblockedLogin = await post('/api/login', { mobile: '9111111111', password: firstPassword });
+  assert.equal(unblockedLogin.status, 200);
+  assert.equal((await post(`/api/admin/users/${workerId}/delete`, {}, admin)).status, 200);
+  assert.equal((await request('/api/me', { cookie: unblockedLogin.cookie })).status, 401);
+  const finalAdminData = (await request('/api/admin', { cookie: admin })).result;
+  assert.equal(finalAdminData.users.some(user => user.id === workerId), false);
+  assert.ok(finalAdminData.ledger.some(entry => entry.mobile === '9111111111'));
 });

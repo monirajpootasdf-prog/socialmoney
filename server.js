@@ -50,7 +50,7 @@ function createApp(options = {}) {
       id INTEGER PRIMARY KEY, mobile TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'worker', plan INTEGER, balance INTEGER NOT NULL DEFAULT 0,
       referral_code TEXT UNIQUE, referred_by INTEGER REFERENCES users(id), last_activity TEXT NOT NULL,
-      notice TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+      notice TEXT NOT NULL DEFAULT '', blocked INTEGER NOT NULL DEFAULT 0, deleted_at TEXT, created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), expires TEXT NOT NULL
@@ -61,7 +61,8 @@ function createApp(options = {}) {
     );
     CREATE TABLE IF NOT EXISTS tasks (
       id INTEGER PRIMARY KEY, date TEXT NOT NULL, plan INTEGER NOT NULL, title TEXT NOT NULL,
-      instructions TEXT NOT NULL, reward INTEGER NOT NULL, screenshot INTEGER NOT NULL DEFAULT 0
+      instructions TEXT NOT NULL, reward INTEGER NOT NULL, screenshot INTEGER NOT NULL DEFAULT 0,
+      link TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS submissions (
       id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id), user_id INTEGER NOT NULL REFERENCES users(id),
@@ -103,6 +104,17 @@ function createApp(options = {}) {
   const registrationKeyColumns = db.prepare('PRAGMA table_info(registration_keys)').all();
   if (!registrationKeyColumns.some(column => column.name === 'key_text')) {
     db.exec('ALTER TABLE registration_keys ADD COLUMN key_text TEXT');
+  }
+  const userColumns = db.prepare('PRAGMA table_info(users)').all();
+  if (!userColumns.some(column => column.name === 'blocked')) {
+    db.exec('ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!userColumns.some(column => column.name === 'deleted_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN deleted_at TEXT');
+  }
+  const taskColumns = db.prepare('PRAGMA table_info(tasks)').all();
+  if (!taskColumns.some(column => column.name === 'link')) {
+    db.exec("ALTER TABLE tasks ADD COLUMN link TEXT NOT NULL DEFAULT ''");
   }
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
@@ -146,7 +158,8 @@ function createApp(options = {}) {
   function auth(req, res, next) {
     const cookie = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('session='));
     const session = cookie && cookie.slice(8);
-    const user = session && get('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', hash(session), now());
+    const user = session && get(`SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id
+      WHERE s.token=? AND s.expires>? AND (u.role!='worker' OR (u.blocked=0 AND u.deleted_at IS NULL))`, hash(session), now());
     if (!user) return res.status(401).json({ error: 'Please log in.' });
     req.user = user;
     next();
@@ -167,7 +180,7 @@ function createApp(options = {}) {
   app.get('/api/config', (req, res) => res.json({ plans, whatsapp }));
   app.post('/api/login', rateLimit, (req, res) => {
     const { mobile, password } = req.body;
-    const user = typeof mobile === 'string' && get("SELECT * FROM users WHERE mobile=? AND role='worker'", mobile);
+    const user = typeof mobile === 'string' && get("SELECT * FROM users WHERE mobile=? AND role='worker' AND blocked=0 AND deleted_at IS NULL", mobile);
     if (!user || typeof password !== 'string' || password.length > 200 || !passwordMatches(password, user.password)) return res.status(401).json({ error: 'Mobile number or password is incorrect.' });
     const raw = token();
     run('INSERT INTO sessions VALUES (?,?,?)', hash(raw), user.id, new Date(Date.now() + 7 * 86400000).toISOString());
@@ -316,9 +329,9 @@ function createApp(options = {}) {
   });
 
   app.get('/api/admin', auth, admin, (req, res) => {
-    const users = all(`SELECT u.id,u.mobile,u.name,u.plan,u.balance,u.last_activity,u.notice,u.created_at,
+    const users = all(`SELECT u.id,u.mobile,u.name,u.plan,u.balance,u.last_activity,u.notice,u.created_at,u.blocked,
       (SELECT COUNT(*) FROM submissions s JOIN tasks t ON t.id=s.task_id WHERE s.user_id=u.id AND t.date=?) AS submitted_today
-      FROM users u WHERE u.role='worker' ORDER BY u.id DESC`, today()).map(u => ({ ...u, expired: expired(u) }));
+      FROM users u WHERE u.role='worker' AND u.deleted_at IS NULL ORDER BY u.id DESC`, today()).map(u => ({ ...u, expired: expired(u) }));
     const summary = get(`SELECT
       COALESCE(SUM(CASE WHEN kind='income' THEN amount ELSE 0 END),0) AS income,
       COALESCE(SUM(CASE WHEN kind='payout' THEN amount ELSE 0 END),0) AS payout,
@@ -378,13 +391,17 @@ function createApp(options = {}) {
   });
   app.post('/api/admin/tasks', auth, admin, (req, res) => {
     const { date, title, instructions, screenshot } = req.body;
+    const submittedLink = req.body.link === undefined ? '' : req.body.link;
+    const link = typeof submittedLink === 'string' ? submittedLink.trim() : null;
+    const validLink = link !== null && link.length <= 2048 &&
+      (!link || (URL.canParse(link) && new URL(link).protocol === 'https:'));
     const plan = planFor(req.body.plan);
     const reward = Number(req.body.reward);
-    if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date < today() || !text(title, 120) || !text(instructions, 2000) || !integer(reward) || reward < 1 || typeof screenshot !== 'boolean') return res.status(400).json({ error: 'Enter a valid plan, today or a future date, task details, and rate.' });
+    if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date < today() || !text(title, 120) || !text(instructions, 2000) || !integer(reward) || reward < 1 || typeof screenshot !== 'boolean' || !validLink) return res.status(400).json({ error: 'Enter a valid plan, today or a future date, task details, rate, and optional HTTPS link.' });
     if (plan.price === 999 && reward !== 10) return res.status(400).json({ error: 'Each task in the ₹999 plan must have a ₹10 rate.' });
     const existing = get('SELECT COUNT(*) AS count,COALESCE(SUM(reward),0) AS total FROM tasks WHERE date=? AND plan=?', date, plan.price);
     if (existing.count >= plan.tasks || existing.total + reward > plan.daily) return res.status(400).json({ error: 'This exceeds the plan daily task count or earnings limit.' });
-    run('INSERT INTO tasks (date,plan,title,instructions,reward,screenshot) VALUES (?,?,?,?,?,?)', date, plan.price, title.trim(), instructions.trim(), reward, screenshot ? 1 : 0);
+    run('INSERT INTO tasks (date,plan,title,instructions,reward,screenshot,link) VALUES (?,?,?,?,?,?,?)', date, plan.price, title.trim(), instructions.trim(), reward, screenshot ? 1 : 0, link);
     res.json({ ok: true });
   });
   app.post('/api/admin/tasks/:id/delete', auth, admin, (req, res) => {
@@ -434,6 +451,30 @@ function createApp(options = {}) {
     if (typeof req.body.notice !== 'string' || req.body.notice.length > 500) return res.status(400).json({ error: 'Keep the notice under 500 characters.' });
     const result = run("UPDATE users SET notice=? WHERE id=? AND role='worker'", req.body.notice.trim(), req.params.id);
     if (!result.changes) return res.status(404).json({ error: 'Worker not found.' });
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/users/:id/block', auth, admin, (req, res) => {
+    const userId = Number(req.params.id);
+    if (!Number.isSafeInteger(userId) || userId < 1 || typeof req.body.blocked !== 'boolean') {
+      return res.status(400).json({ error: 'Choose whether to block or unblock this worker.' });
+    }
+    const user = get("SELECT id FROM users WHERE id=? AND role='worker' AND deleted_at IS NULL", userId);
+    if (!user) return res.status(404).json({ error: 'Worker not found.' });
+    transaction(() => {
+      run('UPDATE users SET blocked=? WHERE id=?', req.body.blocked ? 1 : 0, userId);
+      if (req.body.blocked) run('DELETE FROM sessions WHERE user_id=?', userId);
+    });
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/users/:id/delete', auth, admin, (req, res) => {
+    const userId = Number(req.params.id);
+    if (!Number.isSafeInteger(userId) || userId < 1) return res.status(404).json({ error: 'Worker not found.' });
+    const user = get("SELECT id FROM users WHERE id=? AND role='worker' AND deleted_at IS NULL", userId);
+    if (!user) return res.status(404).json({ error: 'Worker not found.' });
+    transaction(() => {
+      run("UPDATE users SET blocked=1,deleted_at=?,notice='' WHERE id=?", now(), userId);
+      run('DELETE FROM sessions WHERE user_id=?', userId);
+    });
     res.json({ ok: true });
   });
   app.post('/api/admin/webinars', auth, admin, (req, res) => {
