@@ -71,3 +71,5 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 .dash-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .dash-actions .button{min-width:112px;min-height:54px;border-radius:12px}
 @media(max-width:700px){.dash-head{flex-direction:column;gap:16px}.dash-actions{width:100%}.dash-actions .button{flex:1}}
+.submission-preview-link{display:block;width:150px}
+.submission-preview{display:block;width:100%;max-height:120px;object-fit:contain;border:1px solid var(--border);border-radius:8px;background:var(--light)}

@@ -362,9 +362,10 @@ function createApp(options = {}) {
       COALESCE(SUM(CASE WHEN kind='payout' THEN amount ELSE 0 END),0) AS payout,
       COALESCE(SUM(CASE WHEN kind='income' AND date(datetime(created_at,'+5 hours','+30 minutes'))=? THEN amount ELSE 0 END),0) AS income_today,
       COALESCE(SUM(CASE WHEN kind='payout' AND date(datetime(created_at,'+5 hours','+30 minutes'))=? THEN amount ELSE 0 END),0) AS payout_today,
+      COALESCE(SUM(CASE WHEN kind='task' AND date(datetime(created_at,'+5 hours','+30 minutes'))=? THEN amount ELSE 0 END),0) AS task_rewards_today,
       COALESCE(SUM(CASE WHEN kind='income' AND substr(datetime(created_at,'+5 hours','+30 minutes'),1,7)=substr(?,1,7) THEN amount ELSE 0 END),0) AS income_month,
       COALESCE(SUM(CASE WHEN kind='payout' AND substr(datetime(created_at,'+5 hours','+30 minutes'),1,7)=substr(?,1,7) THEN amount ELSE 0 END),0) AS payout_month
-      FROM ledger`, today(), today(), today(), today());
+      FROM ledger`, today(), today(), today(), today(), today());
     const reviews = get("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN status='approved' THEN 1 ELSE 0 END),0) AS approved,COALESCE(SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END),0) AS pending FROM submissions");
     for (const key of Object.keys(summary)) summary[key] /= 100;
     res.json({
@@ -456,7 +457,8 @@ function createApp(options = {}) {
   app.get('/api/admin/submissions/:id/screenshot', auth, admin, (req, res) => {
     const s = get('SELECT screenshot FROM submissions WHERE id=?', req.params.id);
     if (!s || !s.screenshot) return res.status(404).json({ error: 'Screenshot not found.' });
-    res.download(path.join(dir, s.screenshot), `screenshot${path.extname(s.screenshot)}`);
+    res.set('Content-Disposition', 'inline');
+    res.sendFile(path.join(dir, s.screenshot));
   });
   app.post('/api/admin/withdrawals/:id', auth, admin, (req, res) => {
     const { status, note = '' } = req.body;

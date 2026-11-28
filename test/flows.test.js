@@ -141,9 +141,15 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post(`/api/tasks/${taskId}/submit`, screenshot, first)).status, 200);
   assert.equal((await post(`/api/admin/tasks/${taskId}/delete`, {}, admin)).status, 400);
   const submission = (await request('/api/admin', { cookie: admin })).result.submissions[0];
+  assert.equal(submission.has_screenshot, 1);
+  const screenshotPreview = await fetch(`${base}/api/admin/submissions/${submission.id}/screenshot`, { headers: { cookie: admin } });
+  assert.equal(screenshotPreview.status, 200);
+  assert.match(screenshotPreview.headers.get('content-type'), /image\/png/);
+  assert.equal(screenshotPreview.headers.get('content-disposition'), 'inline');
   assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved' }, admin)).status, 200);
   assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved' }, admin)).status, 400);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 110);
+  assert.equal((await request('/api/admin', { cookie: admin })).result.summary.task_rewards_today, 10);
   assert.equal((await post('/api/withdrawals', { amount: 999, method: 'UPI', details: 'id@upi' }, first)).status, 400);
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 400);
   db.prepare('UPDATE users SET balance=1000 WHERE mobile=?').run('9111111111');

@@ -27,7 +27,7 @@ Run tests with `npm.cmd test`.
 7. Workers can request withdrawals of ₹1,000 or more with UPI or bank details, including while inactive. The amount is reserved from the balance when requested and returned if declined. The plan's 5/4/3/2/1-day period is a manual payment target, not an automatic payment or guarantee.
 8. The admin creates webinars. A worker pays ₹99 via WhatsApp and requests confirmation; the link appears only after admin approval.
 
-Dashboard income includes registrations, renewals, and approved webinar payments. Payouts include withdrawals marked as paid by the admin. These records rely on manual confirmation and are not verified by a bank or payment gateway. Recent task, submission, request, and transaction lists are limited; dashboard totals are calculated from the full ledger.
+Dashboard income includes registrations, renewals, and approved webinar payments. Paid withdrawals are shown separately from task rewards credited to workers; the admin dashboard displays today's approved task rewards. These records rely on manual confirmation and are not verified by a bank or payment gateway. Recent task, submission, request, and transaction lists are limited; dashboard totals are calculated from the full ledger.
 
 ## Before public launch
 
