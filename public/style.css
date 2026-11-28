@@ -57,4 +57,12 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 
 @media(max-width:1200px){.plan-grid{grid-template-columns:repeat(2,1fr)}.stats-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:1000px){.hero{grid-template-columns:1fr;gap:40px}.steps{grid-template-columns:1fr}.stats-grid{grid-template-columns:repeat(2,1fr)}.strip-inner{flex-direction:column;gap:16px;padding:24px 52px}}
-@media(max-width:700px){.wrap{padding:0 22px}.topbar{height:60px;padding:0 22px}.topbar nav a{display:none}.hero{padding:40px 0 50px}.hero h1{font-size:36px}.hero-actions{gap:12px}.plan-grid{grid-template-columns:1fr}.steps{grid-template-columns:1fr}.stats-grid{grid-template-columns:1fr}.dashboard{padding:30px 22px 60px}.dashboard h1{font-size:28px}.footer{flex-direction:column;gap:16px;padding:30px 22px}.floating-buttons{bottom:20px;right:20px}.float-btn{width:54px;height:54px;font-size:24px}.whatsapp-popup{width:calc(100% - 40px);right:20px;bottom:85px}.strip-inner{padding:16px 22px}}
+@media(max-width:700px){.wrap{padding:0 22px}.topbar{height:60px;padding:0 22px}.topbar nav a{display:none}.topbar nav a.nav-admin{display:inline-flex}.hero{padding:40px 0 50px}.hero h1{font-size:36px}.hero-actions{gap:12px}.plan-grid{grid-template-columns:1fr}.steps{grid-template-columns:1fr}.stats-grid{grid-template-columns:1fr}.dashboard{padding:30px 22px 60px}.dashboard h1{font-size:28px}.footer{flex-direction:column;gap:16px;padding:30px 22px}.floating-buttons{bottom:20px;right:20px}.float-btn{width:54px;height:54px;font-size:24px}.whatsapp-popup{width:calc(100% - 40px);right:20px;bottom:85px}.strip-inner{padding:16px 22px}}
+.nav-admin{display:inline-flex;align-items:center;justify-content:center;border:2px solid var(--primary-green);border-radius:8px;padding:10px 18px;color:var(--primary-green)!important;font-weight:700}
+.admin-login-page{min-height:calc(100vh - 70px);display:grid;place-items:center;padding:32px 20px;background:linear-gradient(135deg,#f8fafc 0%,#ecfdf5 100%)}
+.admin-login-card{width:min(480px,100%);background:var(--white);border:2px solid var(--border);border-radius:16px;padding:36px;box-shadow:0 20px 50px rgba(17,24,39,.08)}
+.admin-login-card h1{margin:8px 0;font:800 32px Manrope,Arial,sans-serif}
+.admin-login-card>p{color:var(--text-light);margin:0 0 24px}
+.admin-login-card .back-link{display:inline-block;margin-top:20px;color:var(--primary-blue);font-weight:700}
+.admin-login-card .error{min-height:20px}
+@media(max-width:700px){.admin-login-page{min-height:calc(100vh - 60px)}.admin-login-card{padding:28px 22px}}

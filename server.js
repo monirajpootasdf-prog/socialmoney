@@ -56,7 +56,7 @@ function createApp(options = {}) {
     );
     CREATE TABLE IF NOT EXISTS registration_keys (
       id INTEGER PRIMARY KEY, key_hash TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, plan INTEGER NOT NULL,
-      user_id INTEGER REFERENCES users(id), password TEXT, used_at TEXT, created_at TEXT NOT NULL
+      user_id INTEGER REFERENCES users(id), password TEXT, key_text TEXT, used_at TEXT, created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS tasks (
       id INTEGER PRIMARY KEY, date TEXT NOT NULL, plan INTEGER NOT NULL, title TEXT NOT NULL,
@@ -99,6 +99,10 @@ function createApp(options = {}) {
       id INTEGER PRIMARY KEY, advertiser_id INTEGER NOT NULL REFERENCES advertisers(id), 
       type TEXT NOT NULL, points INTEGER NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL
     );`);
+  const registrationKeyColumns = db.prepare('PRAGMA table_info(registration_keys)').all();
+  if (!registrationKeyColumns.some(column => column.name === 'key_text')) {
+    db.exec('ALTER TABLE registration_keys ADD COLUMN key_text TEXT');
+  }
   const get = (sql, ...args) => db.prepare(sql).get(...args);
   const all = (sql, ...args) => db.prepare(sql).all(...args);
   const run = (sql, ...args) => db.prepare(sql).run(...args);
@@ -135,53 +139,64 @@ function createApp(options = {}) {
     const key = req.ip;
     const current = attempts.get(key);
     if (!current || current.until < Date.now()) attempts.set(key, { count: 1, until: Date.now() + 15 * 60000 });
-    else if (++current.count > 30) return res.status(429).json({ error: 'बहुत अधिक प्रयास। 15 मिनट बाद पुनः प्रयास करें।' });
+    else if (++current.count > 30) return res.status(429).json({ error: 'Too many attempts. Please try again in 15 minutes.' });
     next();
   }
   function auth(req, res, next) {
     const cookie = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('session='));
     const session = cookie && cookie.slice(8);
     const user = session && get('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', hash(session), now());
-    if (!user) return res.status(401).json({ error: 'कृपया लॉगिन करें।' });
+    if (!user) return res.status(401).json({ error: 'Please log in.' });
     req.user = user;
     next();
   }
   function admin(req, res, next) {
-    if (req.user.role !== 'admin') return res.status(403).json({ error: 'केवल एडमिन के लिए।' });
+    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Admin access only.' });
     next();
   }
   function worker(req, res, next) {
-    if (req.user.role !== 'worker') return res.status(403).json({ error: 'केवल वर्कर के लिए।' });
+    if (req.user.role !== 'worker') return res.status(403).json({ error: 'Worker access only.' });
     next();
   }
   function active(req, res, next) {
-    if (expired(req.user)) return res.status(403).json({ error: 'आपकी ID निष्क्रिय है। नवीनीकरण करें।' });
+    if (expired(req.user)) return res.status(403).json({ error: 'Your account is inactive. Please renew it.' });
     next();
   }
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
   app.get('/api/config', (req, res) => res.json({ plans, whatsapp }));
   app.post('/api/login', rateLimit, (req, res) => {
     const { mobile, password } = req.body;
-    const user = typeof mobile === 'string' && get('SELECT * FROM users WHERE mobile=?', mobile);
-    if (!user || typeof password !== 'string' || password.length > 200 || !passwordMatches(password, user.password)) return res.status(401).json({ error: 'मोबाइल नंबर या पासवर्ड गलत है।' });
+    const user = typeof mobile === 'string' && get("SELECT * FROM users WHERE mobile=? AND role='worker'", mobile);
+    if (!user || typeof password !== 'string' || password.length > 200 || !passwordMatches(password, user.password)) return res.status(401).json({ error: 'Mobile number or password is incorrect.' });
     const raw = token();
     run('INSERT INTO sessions VALUES (?,?,?)', hash(raw), user.id, new Date(Date.now() + 7 * 86400000).toISOString());
     res.cookie('session', raw, { httpOnly: true, secure: production, sameSite: 'strict', maxAge: 7 * 86400000, path: '/' });
-    res.json({ role: user.role });
+    res.json({ role: 'worker' });
+  });
+  app.post('/api/admin/login', rateLimit, (req, res) => {
+    const { mobile, password } = req.body;
+    const user = typeof mobile === 'string' && get("SELECT * FROM users WHERE mobile=? AND role='admin'", mobile);
+    if (!user || typeof password !== 'string' || password.length > 200 || !passwordMatches(password, user.password)) {
+      return res.status(401).json({ error: 'Admin mobile number or password is incorrect.' });
+    }
+    const raw = token();
+    run('INSERT INTO sessions VALUES (?,?,?)', hash(raw), user.id, new Date(Date.now() + 7 * 86400000).toISOString());
+    res.cookie('session', raw, { httpOnly: true, secure: production, sameSite: 'strict', maxAge: 7 * 86400000, path: '/' });
+    res.json({ role: 'admin' });
   });
   app.post('/api/register', rateLimit, (req, res) => {
-    const { mobile, name, key, referral } = req.body;
-    if (!/^\d{10}$/.test(mobile || '') || !text(name, 100) || !text(key, 100) || (referral && !text(referral, 100))) return res.status(400).json({ error: 'सही नाम, 10 अंकों का मोबाइल और key भरें।' });
-    if (get('SELECT id FROM users WHERE mobile=?', mobile)) return res.status(409).json({ error: 'यह मोबाइल पहले से पंजीकृत है।' });
+    const { mobile, name, key, password, referral } = req.body;
+    if (!/^\d{10}$/.test(mobile || '') || !text(name, 100) || !text(key, 100) || typeof password !== 'string' || password.length < 12 || password.length > 200 || (referral && !text(referral, 100))) return res.status(400).json({ error: 'Enter a valid name, 10-digit mobile number, registration key, and password with at least 12 characters.' });
+    if (get('SELECT id FROM users WHERE mobile=?', mobile)) return res.status(409).json({ error: 'This mobile number is already registered.' });
     const result = transaction(() => {
       const k = get("SELECT * FROM registration_keys WHERE key_hash=? AND kind='registration' AND used_at IS NULL", hash(key.trim()));
-      if (!k) return { error: 'Key गलत है या इस्तेमाल हो चुकी है।' };
+      if (!k) return { error: 'The key is invalid or has already been used.' };
       const ref = referral ? get("SELECT * FROM users WHERE referral_code=? AND role='worker'", referral.trim()) : null;
-      if (referral && !ref) return { error: 'रेफरल कोड गलत है।' };
+      if (referral && !ref) return { error: 'The referral code is invalid.' };
       const referralCode = crypto.randomBytes(6).toString('hex').toUpperCase();
       const created = now();
-      const result = run("INSERT INTO users (mobile,name,password,plan,referral_code,referred_by,last_activity,created_at) VALUES (?,?,?,?,?,?,?,?)", mobile, name.trim(), k.password, k.plan, referralCode, ref ? ref.id : null, created, created);
-      run('UPDATE registration_keys SET used_at=? WHERE id=?', created, k.id);
+      const result = run("INSERT INTO users (mobile,name,password,plan,referral_code,referred_by,last_activity,created_at) VALUES (?,?,?,?,?,?,?,?)", mobile, name.trim(), passwordHash(password), k.plan, referralCode, ref ? ref.id : null, created, created);
+      run('UPDATE registration_keys SET used_at=?,user_id=? WHERE id=?', created, Number(result.lastInsertRowid), k.id);
       run("INSERT INTO ledger (user_id,kind,amount,note,created_at) VALUES (?,'income',?,?,?)", Number(result.lastInsertRowid), k.plan * 100, 'Plan registration', created);
       if (ref) {
         const commission = Math.round(k.plan * 0.05);
@@ -224,7 +239,7 @@ function createApp(options = {}) {
   });
   app.post('/api/password', auth, (req, res) => {
     const { current, password } = req.body;
-    if (typeof current !== 'string' || current.length > 200 || !passwordMatches(current, req.user.password) || typeof password !== 'string' || password.length < 12 || password.length > 200) return res.status(400).json({ error: 'पुराना पासवर्ड सही और नया पासवर्ड कम से कम 12 अक्षरों का होना चाहिए।' });
+    if (typeof current !== 'string' || current.length > 200 || !passwordMatches(current, req.user.password) || typeof password !== 'string' || password.length < 12 || password.length > 200) return res.status(400).json({ error: 'Enter the correct current password and a new password with at least 12 characters.' });
     transaction(() => {
       run('UPDATE users SET password=? WHERE id=?', passwordHash(password), req.user.id);
       run('DELETE FROM sessions WHERE user_id=?', req.user.id);
@@ -248,8 +263,8 @@ function createApp(options = {}) {
     });
   });
   app.post('/api/renew', auth, worker, (req, res) => {
-    if (!expired(req.user)) return res.status(400).json({ error: 'आपकी ID पहले से सक्रिय है।' });
-    if (!text(req.body.key, 100)) return res.status(400).json({ error: 'नवीनीकरण key भरें।' });
+    if (!expired(req.user)) return res.status(400).json({ error: 'Your account is already active.' });
+    if (!text(req.body.key, 100)) return res.status(400).json({ error: 'Enter a renewal key.' });
     const result = transaction(() => {
       const k = get("SELECT * FROM registration_keys WHERE key_hash=? AND kind='renewal' AND user_id=? AND used_at IS NULL", hash(req.body.key.trim()), req.user.id);
       if (!k) return false;
@@ -258,15 +273,15 @@ function createApp(options = {}) {
       run("INSERT INTO ledger (user_id,kind,amount,note,created_at) VALUES (?,'income',?,'Plan renewal',?)", req.user.id, req.user.plan * 30, now());
       return true;
     });
-    if (!result) return res.status(400).json({ error: 'Key गलत है, इस्तेमाल हो चुकी है या इस ID के लिए नहीं है।' });
+    if (!result) return res.status(400).json({ error: 'The key is invalid, already used, or not valid for this account.' });
     res.json({ ok: true });
   });
   app.post('/api/tasks/:id/submit', auth, worker, active, upload.single('screenshot'), (req, res) => {
     const task = get('SELECT * FROM tasks WHERE id=? AND plan=? AND date=?', req.params.id, req.user.plan, today());
-    if (!task) return res.status(404).json({ error: 'आज का टास्क नहीं मिला।' });
-    if (task.screenshot && !req.file) return res.status(400).json({ error: 'स्क्रीनशॉट आवश्यक है।' });
-    if (get('SELECT id FROM submissions WHERE task_id=? AND user_id=?', task.id, req.user.id)) return res.status(409).json({ error: 'टास्क पहले ही सबमिट हो चुका है।' });
-    if (req.file && !['image/png', 'image/jpeg', 'image/webp'].includes(req.file.mimetype)) return res.status(400).json({ error: 'केवल PNG, JPEG या WebP फ़ाइल दें।' });
+    if (!task) return res.status(404).json({ error: 'No task found for today.' });
+    if (task.screenshot && !req.file) return res.status(400).json({ error: 'A screenshot is required.' });
+    if (get('SELECT id FROM submissions WHERE task_id=? AND user_id=?', task.id, req.user.id)) return res.status(409).json({ error: 'This task has already been submitted.' });
+    if (req.file && !['image/png', 'image/jpeg', 'image/webp'].includes(req.file.mimetype)) return res.status(400).json({ error: 'Upload a PNG, JPEG, or WebP file.' });
     const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
     const file = req.file ? `${token()}.${extensions[req.file.mimetype]}` : null;
     if (file) fs.writeFileSync(path.join(dir, file), req.file.buffer, { flag: 'wx' });
@@ -281,7 +296,7 @@ function createApp(options = {}) {
   app.post('/api/withdrawals', auth, worker, (req, res) => {
     const amount = Number(req.body.amount);
     const { method, details } = req.body;
-    if (!integer(amount) || amount < 1000 || !['UPI', 'bank'].includes(method) || !text(details, 300)) return res.status(400).json({ error: 'कम से कम ₹1000, भुगतान माध्यम और सही विवरण भरें।' });
+    if (!integer(amount) || amount < 1000 || !['UPI', 'bank'].includes(method) || !text(details, 300)) return res.status(400).json({ error: 'Enter an amount of at least ₹1,000, a payment method, and valid details.' });
     const result = transaction(() => {
       const current = get('SELECT balance FROM users WHERE id=?', req.user.id);
       if (current.balance < amount) return false;
@@ -289,12 +304,12 @@ function createApp(options = {}) {
       run('INSERT INTO withdrawals (user_id,amount,method,details,created_at) VALUES (?,?,?,?,?)', req.user.id, amount, method, details.trim(), now());
       return true;
     });
-    if (!result) return res.status(400).json({ error: 'पर्याप्त बैलेंस नहीं है।' });
+    if (!result) return res.status(400).json({ error: 'Insufficient balance.' });
     res.json({ ok: true });
   });
   app.post('/api/webinars/:id/request', auth, worker, (req, res) => {
-    if (!get('SELECT id FROM webinars WHERE id=?', req.params.id)) return res.status(404).json({ error: 'वेबिनार नहीं मिला।' });
-    if (get('SELECT id FROM webinar_requests WHERE webinar_id=? AND user_id=?', req.params.id, req.user.id)) return res.status(409).json({ error: 'अनुरोध पहले से मौजूद है।' });
+    if (!get('SELECT id FROM webinars WHERE id=?', req.params.id)) return res.status(404).json({ error: 'Webinar not found.' });
+    if (get('SELECT id FROM webinar_requests WHERE webinar_id=? AND user_id=?', req.params.id, req.user.id)) return res.status(409).json({ error: 'A request already exists.' });
     run('INSERT INTO webinar_requests (webinar_id,user_id,created_at) VALUES (?,?,?)', req.params.id, req.user.id, now());
     res.json({ ok: true });
   });
@@ -315,6 +330,8 @@ function createApp(options = {}) {
     for (const key of Object.keys(summary)) summary[key] /= 100;
     res.json({
       users, summary, reviews, pendingWithdrawals: get("SELECT COUNT(*) AS count FROM withdrawals WHERE status='pending'").count,
+      keys: all(`SELECT k.id,k.key_text AS key,k.kind,k.plan,k.created_at,k.used_at,u.name,u.mobile
+        FROM registration_keys k LEFT JOIN users u ON u.id=k.user_id ORDER BY k.id DESC`),
       tasks: all('SELECT * FROM tasks ORDER BY date DESC,id DESC LIMIT 200'),
       submissions: all(`SELECT s.id,s.status,s.note,s.screenshot IS NOT NULL AS has_screenshot,s.submitted_at,t.title,t.date,t.reward,u.name,u.mobile
         FROM submissions s JOIN tasks t ON t.id=s.task_id JOIN users u ON u.id=s.user_id ORDER BY s.id DESC LIMIT 300`),
@@ -328,24 +345,23 @@ function createApp(options = {}) {
     const { kind } = req.body;
     const count = kind === 'registration' ? Number(req.body.count ?? 1) : 1;
     if (!Number.isInteger(count) || count < 1 || count > 100) {
-      return res.status(400).json({ error: 'Key की संख्या 1 से 100 के बीच चुनें।' });
+      return res.status(400).json({ error: 'Choose a key count between 1 and 100.' });
     }
     let plan = planFor(req.body.plan);
     let user = null;
     if (kind === 'renewal') {
       user = get("SELECT * FROM users WHERE mobile=? AND role='worker'", req.body.mobile);
-      if (!user || !expired(user)) return res.status(400).json({ error: 'निष्क्रिय वर्कर का सही मोबाइल नंबर दें।' });
+      if (!user || !expired(user)) return res.status(400).json({ error: 'Enter the mobile number of a valid inactive worker.' });
       plan = planFor(user.plan);
-    } else if (kind !== 'registration') return res.status(400).json({ error: 'गलत key प्रकार।' });
-    if (!plan) return res.status(400).json({ error: 'सही प्लान चुनें।' });
+    } else if (kind !== 'registration') return res.status(400).json({ error: 'Invalid key type.' });
+    if (!plan) return res.status(400).json({ error: 'Choose a valid plan.' });
     const keys = [];
     db.exec('BEGIN');
     try {
       for (let i = 0; i < count; i++) {
         const key = token();
-        const password = kind === 'registration' ? token().slice(0, 16) : null;
-        run('INSERT INTO registration_keys (key_hash,kind,plan,user_id,password,created_at) VALUES (?,?,?,?,?,?)', hash(key), kind, plan.price, user ? user.id : null, password ? passwordHash(password) : null, now());
-        keys.push({ key, password });
+        run('INSERT INTO registration_keys (key_hash,kind,plan,user_id,password,key_text,created_at) VALUES (?,?,?,?,?,?,?)', hash(key), kind, plan.price, user ? user.id : null, null, key, now());
+        keys.push({ key });
       }
       db.exec('COMMIT');
     } catch (error) {
@@ -354,7 +370,6 @@ function createApp(options = {}) {
     }
     res.json({
       key: keys.length === 1 ? keys[0].key : undefined,
-      password: keys.length === 1 ? keys[0].password : undefined,
       keys,
       count: keys.length,
       amount: kind === 'renewal' ? plan.price * 30 / 100 : plan.price
@@ -364,23 +379,23 @@ function createApp(options = {}) {
     const { date, title, instructions, screenshot } = req.body;
     const plan = planFor(req.body.plan);
     const reward = Number(req.body.reward);
-    if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date < today() || !text(title, 120) || !text(instructions, 2000) || !integer(reward) || reward < 1 || typeof screenshot !== 'boolean') return res.status(400).json({ error: 'सही प्लान, आज या भविष्य की तारीख, टास्क और रेट दें।' });
-    if (plan.price === 999 && reward !== 10) return res.status(400).json({ error: '₹999 प्लान में प्रत्येक टास्क का रेट ₹10 है।' });
+    if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date < today() || !text(title, 120) || !text(instructions, 2000) || !integer(reward) || reward < 1 || typeof screenshot !== 'boolean') return res.status(400).json({ error: 'Enter a valid plan, today or a future date, task details, and rate.' });
+    if (plan.price === 999 && reward !== 10) return res.status(400).json({ error: 'Each task in the ₹999 plan must have a ₹10 rate.' });
     const existing = get('SELECT COUNT(*) AS count,COALESCE(SUM(reward),0) AS total FROM tasks WHERE date=? AND plan=?', date, plan.price);
-    if (existing.count >= plan.tasks || existing.total + reward > plan.daily) return res.status(400).json({ error: 'प्लान की दैनिक टास्क संख्या या कमाई सीमा पार हो रही है।' });
+    if (existing.count >= plan.tasks || existing.total + reward > plan.daily) return res.status(400).json({ error: 'This exceeds the plan daily task count or earnings limit.' });
     run('INSERT INTO tasks (date,plan,title,instructions,reward,screenshot) VALUES (?,?,?,?,?,?)', date, plan.price, title.trim(), instructions.trim(), reward, screenshot ? 1 : 0);
     res.json({ ok: true });
   });
   app.post('/api/admin/tasks/:id/delete', auth, admin, (req, res) => {
     const task = get('SELECT id FROM tasks WHERE id=?', req.params.id);
-    if (!task) return res.status(404).json({ error: 'टास्क नहीं मिला।' });
-    if (get('SELECT id FROM submissions WHERE task_id=? LIMIT 1', task.id)) return res.status(400).json({ error: 'सबमिट हो चुके टास्क को हटाया नहीं जा सकता।' });
+    if (!task) return res.status(404).json({ error: 'Task not found.' });
+    if (get('SELECT id FROM submissions WHERE task_id=? LIMIT 1', task.id)) return res.status(400).json({ error: 'A task with submissions cannot be deleted.' });
     run('DELETE FROM tasks WHERE id=?', task.id);
     res.json({ ok: true });
   });
   app.post('/api/admin/submissions/:id', auth, admin, (req, res) => {
     const { status, note = '' } = req.body;
-    if (!['approved', 'rejected'].includes(status) || typeof note !== 'string' || note.length > 500) return res.status(400).json({ error: 'सही निर्णय और टिप्पणी दें।' });
+    if (!['approved', 'rejected'].includes(status) || typeof note !== 'string' || note.length > 500) return res.status(400).json({ error: 'Choose a valid decision and note.' });
     const result = transaction(() => {
       const s = get('SELECT s.*,t.reward FROM submissions s JOIN tasks t ON t.id=s.task_id WHERE s.id=?', req.params.id);
       if (!s || s.status !== 'pending') return false;
@@ -392,17 +407,17 @@ function createApp(options = {}) {
       }
       return true;
     });
-    if (!result) return res.status(400).json({ error: 'अनुरोध नहीं मिला या पहले ही समीक्षा हो चुकी है।' });
+    if (!result) return res.status(400).json({ error: 'Request not found or already reviewed.' });
     res.json({ ok: true });
   });
   app.get('/api/admin/submissions/:id/screenshot', auth, admin, (req, res) => {
     const s = get('SELECT screenshot FROM submissions WHERE id=?', req.params.id);
-    if (!s || !s.screenshot) return res.status(404).json({ error: 'स्क्रीनशॉट नहीं मिला।' });
+    if (!s || !s.screenshot) return res.status(404).json({ error: 'Screenshot not found.' });
     res.download(path.join(dir, s.screenshot), `screenshot${path.extname(s.screenshot)}`);
   });
   app.post('/api/admin/withdrawals/:id', auth, admin, (req, res) => {
     const { status, note = '' } = req.body;
-    if (!['paid', 'rejected'].includes(status) || typeof note !== 'string' || note.length > 500) return res.status(400).json({ error: 'सही निर्णय और टिप्पणी दें।' });
+    if (!['paid', 'rejected'].includes(status) || typeof note !== 'string' || note.length > 500) return res.status(400).json({ error: 'Choose a valid decision and note.' });
     const result = transaction(() => {
       const w = get('SELECT * FROM withdrawals WHERE id=?', req.params.id);
       if (!w || w.status !== 'pending') return false;
@@ -411,26 +426,26 @@ function createApp(options = {}) {
       else run("INSERT INTO ledger (user_id,kind,amount,note,created_at) VALUES (?,'payout',?,?,?)", w.user_id, w.amount * 100, `Withdrawal #${w.id}`, now());
       return true;
     });
-    if (!result) return res.status(400).json({ error: 'अनुरोध नहीं मिला या पहले ही समीक्षा हो चुकी है।' });
+    if (!result) return res.status(400).json({ error: 'Request not found or already reviewed.' });
     res.json({ ok: true });
   });
   app.post('/api/admin/users/:id/notice', auth, admin, (req, res) => {
-    if (typeof req.body.notice !== 'string' || req.body.notice.length > 500) return res.status(400).json({ error: 'संदेश 500 अक्षरों से कम रखें।' });
+    if (typeof req.body.notice !== 'string' || req.body.notice.length > 500) return res.status(400).json({ error: 'Keep the notice under 500 characters.' });
     const result = run("UPDATE users SET notice=? WHERE id=? AND role='worker'", req.body.notice.trim(), req.params.id);
-    if (!result.changes) return res.status(404).json({ error: 'वर्कर नहीं मिला।' });
+    if (!result.changes) return res.status(404).json({ error: 'Worker not found.' });
     res.json({ ok: true });
   });
   app.post('/api/admin/webinars', auth, admin, (req, res) => {
     const { title, starts_at, link } = req.body;
     let url;
-    try { url = new URL(link); } catch { return res.status(400).json({ error: 'सही HTTPS वेबिनार लिंक दें।' }); }
-    if (!text(title, 120) || !text(starts_at, 100) || !Number.isFinite(Date.parse(starts_at)) || url.protocol !== 'https:') return res.status(400).json({ error: 'सही शीर्षक, समय और HTTPS लिंक दें।' });
+    try { url = new URL(link); } catch { return res.status(400).json({ error: 'Enter a valid HTTPS webinar link.' }); }
+    if (!text(title, 120) || !text(starts_at, 100) || !Number.isFinite(Date.parse(starts_at)) || url.protocol !== 'https:') return res.status(400).json({ error: 'Enter a valid title, time, and HTTPS link.' });
     run('INSERT INTO webinars (title,starts_at,link) VALUES (?,?,?)', title.trim(), new Date(starts_at).toISOString(), url.href);
     res.json({ ok: true });
   });
   app.post('/api/admin/webinar-requests/:id', auth, admin, (req, res) => {
     const { status } = req.body;
-    if (!['approved', 'rejected'].includes(status)) return res.status(400).json({ error: 'सही निर्णय दें।' });
+    if (!['approved', 'rejected'].includes(status)) return res.status(400).json({ error: 'Choose a valid decision.' });
     const result = transaction(() => {
       const r = get('SELECT * FROM webinar_requests WHERE id=?', req.params.id);
       if (!r || r.status !== 'pending') return false;
@@ -438,7 +453,7 @@ function createApp(options = {}) {
       if (status === 'approved') run("INSERT INTO ledger (user_id,kind,amount,note,created_at) VALUES (?,'income',9900,?,?)", r.user_id, `Webinar #${r.webinar_id}`, now());
       return true;
     });
-    if (!result) return res.status(400).json({ error: 'अनुरोध नहीं मिला या पहले ही समीक्षा हो चुकी है।' });
+    if (!result) return res.status(400).json({ error: 'Request not found or already reviewed.' });
     res.json({ ok: true });
   });
 
@@ -496,7 +511,7 @@ function createApp(options = {}) {
 
   app.get('/api/admin/worker/:id/earnings', auth, admin, (req, res) => {
     const user = get("SELECT id,mobile,name,plan,balance FROM users WHERE id=? AND role='worker'", req.params.id);
-    if (!user) return res.status(404).json({ error: 'वर्कर नहीं मिला।' });
+    if (!user) return res.status(404).json({ error: 'Worker not found.' });
     
     const dailyEarnings = all(`
       SELECT 
@@ -533,11 +548,18 @@ function createApp(options = {}) {
     res.json({ user, dailyEarnings, monthlyEarnings });
   });
 
+  app.get('/admin', (req, res) => {
+    const cookie = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith('session='));
+    const session = cookie && cookie.slice(8);
+    const user = session && get("SELECT u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?", hash(session), now());
+    const page = user && user.role === 'admin' ? 'index.html' : 'admin.html';
+    res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'public', page));
+  });
   app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
   app.use((error, req, res, next) => {
     console.error(error);
-    if (error instanceof multer.MulterError) return res.status(400).json({ error: 'फ़ाइल 5 MB से छोटी होनी चाहिए।' });
-    res.status(500).json({ error: 'सर्वर में समस्या है। कृपया पुनः प्रयास करें।' });
+    if (error instanceof multer.MulterError) return res.status(400).json({ error: 'The file must be smaller than 5 MB.' });
+    res.status(500).json({ error: 'A server error occurred. Please try again.' });
   });
   return { app, db };
 }

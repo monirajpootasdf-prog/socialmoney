@@ -1,8 +1,8 @@
 # WorkNest
 
-वेबसाइट, वर्कर डैशबोर्ड और एडमिन डैशबोर्ड का प्रारंभिक संस्करण। Node.js 24 या नया चाहिए।
+Initial version of the website, worker dashboard, and admin dashboard. Requires Node.js 24 or newer.
 
-## स्थानीय रूप से चलाएँ (PowerShell)
+## Run locally (PowerShell)
 
 ```powershell
 npm.cmd install
@@ -12,25 +12,25 @@ $env:WHATSAPP_NUMBER = '919000000000'
 npm.cmd start
 ```
 
-ऊपर दिए मोबाइल नंबर उदाहरण हैं; अपने नंबर डालें। `ADMIN_PASSWORD` कम से कम 12 अक्षरों का रखें। ब्राउज़र में `http://127.0.0.1:3000` खोलें। डेटा `data` फ़ोल्डर में रखा जाता है; `DATA_DIR` से स्थान बदल सकते हैं। एडमिन लॉगिन केवल पहली बार डेटाबेस बनाने पर बनता है; बाद में पर्यावरण चर बदलने से पासवर्ड नहीं बदलता। अकाउंट टैब से पासवर्ड बदलें।
+Replace the example phone numbers with your own. Keep `ADMIN_PASSWORD` at least 12 characters long. Open `http://127.0.0.1:3000` in a browser. Data is stored in the `data` folder; set `DATA_DIR` to change its location. The admin account is created only when the database is first initialized. Changing environment variables later does not change its password; use the Account tab to change it.
 
-परीक्षण: `npm.cmd test`
+Run tests with `npm.cmd test`.
 
-## उपयोग
+## Key and account workflow
 
-1. एडमिन लॉगिन करके भुगतान की पुष्टि के बाद प्लान की एक बार इस्तेमाल होने वाली रजिस्ट्रेशन key बनाए और दिखाया गया पासवर्ड ग्राहक को सुरक्षित रूप से दे। Key और पासवर्ड दोबारा नहीं दिखते।
-2. ग्राहक मोबाइल नंबर, key और वैकल्पिक रेफरल कोड से रजिस्टर करे; टीम से मिले पासवर्ड से लॉगिन करके पासवर्ड बदल दे।
-3. एडमिन भारत की तारीख और प्लान के अनुसार टास्क बनाए, रेट दे और आवश्यकतानुसार स्क्रीनशॉट माँगे। ₹999 प्लान में प्रति टास्क ₹10 है। बाकी प्लानों में एडमिन प्रत्येक टास्क का पूर्ण रुपये में रेट तय करता है। टास्क संख्या और रेट का योग प्लान की सीमा से अधिक नहीं हो सकता; पूरी दैनिक कमाई उपलब्ध कराने के लिए सभी टास्क बनाएँ और रेट का योग उस सीमा तक रखें। बिना सबमिशन वाला टास्क हटाया जा सकता है।
-4. वर्कर उसी दिन टास्क सबमिट करता है। एडमिन की स्वीकृति पर रेट बैलेंस में जुड़ता है। अस्वीकृत सबमिशन दोबारा नहीं भेजा जा सकता।
-5. रजिस्ट्रेशन के बाद 10 लगातार 24-घंटे के दौरान कोई टास्क स्वीकृत न हो तो ID निष्क्रिय होती है। समय अंतिम स्वीकृति से गिना जाता है; निष्क्रिय ID पर पहले भेजे टास्क की देर से स्वीकृति ID दोबारा सक्रिय नहीं करती। नवीनीकरण भुगतान की पुष्टि के बाद एडमिन उस ID के लिए नई key देता है। शुल्क प्लान का ठीक 30% है।
-6. नया वर्कर रेफरल कोड दे तो रेफर करने वाले को प्लान शुल्क का 5%, निकटतम रुपये में, एक बार मिलता है।
-7. ₹1,000 या उससे अधिक का विथड्रॉल वर्कर UPI या बैंक विवरण के साथ भेज सकता है, निष्क्रिय ID पर भी। अनुरोध पर बैलेंस से राशि आरक्षित होती है। एडमिन वास्तविक भुगतान के बाद “भुगतान हुआ” चुने; अस्वीकृति पर राशि लौटती है। प्लान के अनुसार 5/4/3/2/1 दिन मैन्युअल भुगतान का लक्ष्य है, ऑटोमैटिक भुगतान या गारंटी नहीं।
-8. एडमिन वेबिनार बनाता है। वर्कर WhatsApp पर ₹99 भुगतान कर पुष्टि का अनुरोध भेजता है; एडमिन स्वीकृति के बाद ही वर्कर को लिंक दिखाई देता है।
+1. The admin confirms payment, selects a plan, and generates one or more registration keys. Generated keys are listed in the admin Key history with their status and, after use, the worker's name and mobile number.
+2. The worker registers with their name, mobile number, key, and a password they create themselves. Passwords are securely hashed and are not shown to the admin.
+3. The admin creates tasks for a plan and date, sets each task's reward, and can require a screenshot. The ₹999 plan pays ₹10 per task. Task count and total rewards cannot exceed the plan's daily limits. Tasks without submissions can be deleted.
+4. Workers submit tasks on the same day. The reward is credited after admin approval. A rejected submission cannot be resubmitted.
+5. If no task is approved for 10 consecutive 24-hour periods after registration, the account becomes inactive. The timer starts from the most recent approval; a late approval for an earlier submission does not reactivate an inactive account. After confirming renewal payment, the admin generates a renewal key for that account. The fee is exactly 30% of its plan price.
+6. When a new worker uses a referral code, the referrer receives 5% of the plan fee, rounded to the nearest rupee, once.
+7. Workers can request withdrawals of ₹1,000 or more with UPI or bank details, including while inactive. The amount is reserved from the balance when requested and returned if declined. The plan's 5/4/3/2/1-day period is a manual payment target, not an automatic payment or guarantee.
+8. The admin creates webinars. A worker pays ₹99 via WhatsApp and requests confirmation; the link appears only after admin approval.
 
-डैशबोर्ड की आय रजिस्ट्रेशन, नवीनीकरण और स्वीकृत वेबिनार भुगतानों पर आधारित है। भुगतान केवल वे विथड्रॉल हैं जिन्हें एडमिन ने भुगतान हुआ चिह्नित किया है। ये सभी प्रविष्टियाँ मैन्युअल पुष्टि पर निर्भर हैं, किसी बैंक या भुगतान गेटवे से सत्यापित नहीं हैं। हाल के टास्क, सबमिशन, अनुरोध और लेन-देन की सूचियाँ सीमित हैं; डैशबोर्ड की कुल राशि पूर्ण लेजर से निकाली जाती है।
+Dashboard income includes registrations, renewals, and approved webinar payments. Payouts include withdrawals marked as paid by the admin. These records rely on manual confirmation and are not verified by a bank or payment gateway. Recent task, submission, request, and transaction lists are limited; dashboard totals are calculated from the full ledger.
 
-## सार्वजनिक लॉन्च से पहले
+## Before public launch
 
-**यह अभी वास्तविक ग्राहकों के पैसे या बैंक डेटा के लिए प्रोडक्शन-तैयार नहीं है।** कानूनी और वित्तीय समीक्षा, स्वतंत्र सुरक्षा समीक्षा, एडमिन MFA, ग्राहक पहचान/मोबाइल सत्यापन, पासवर्ड रिकवरी, संवेदनशील बैंक डेटा का सुरक्षित प्रबंधन व एन्क्रिप्शन, गोपनीयता नीति/सहमति, बैकअप और पुनर्स्थापन, निगरानी, भुगतान मिलान और संचालन प्रक्रियाएँ आवश्यक हैं। अधूरी या गलत key रद्द करने और अस्वीकृत टास्क/वेबिनार फिर से भेजने की सुविधा अभी नहीं है।
+**This is not production-ready for real customer funds or bank data.** Legal and financial review, an independent security review, admin MFA, customer identity/mobile verification, password recovery, secure handling and encryption of bank data, privacy notices and consent, backups and restoration, monitoring, payment reconciliation, and operational procedures are still needed. There is no feature to revoke an incorrect key or resubmit rejected tasks/webinar requests.
 
-ऑनलाइन होस्टिंग/डोमेन और असली WhatsApp नंबर अभी उपलब्ध नहीं हैं। सर्वर केवल लोकल इंटरफेस पर सुनता है। यदि बाद में सुरक्षित सर्वर लगाया जाए तो TLS reverse proxy, लगातार सुरक्षित डिस्क, `NODE_ENV=production`, `APP_ORIGIN` में ठीक HTTPS origin (बिना trailing slash), और `WHATSAPP_NUMBER` में देश कोड सहित सिर्फ अंक सेट करने होंगे। SQLite और स्थानीय स्क्रीनशॉट भंडारण एक ही सर्वर इंस्टेंस के लिए हैं; मल्टी-सर्वर या क्षणिक फ़ाइल सिस्टम पर बिना अतिरिक्त व्यवस्था के न चलाएँ। डेटाबेस और अपलोड निजी रखें; दोनों का संगत बैकअप लें। यह कॉन्फ़िगरेशन अकेले ऊपर की प्रोडक्शन आवश्यकताओं को पूरा नहीं करता।
+For hosting on Render, set `HOST=0.0.0.0`, `NODE_ENV=production`, and `APP_ORIGIN` to the exact HTTPS origin without a trailing slash. `WHATSAPP_NUMBER` must contain digits only, including the country code. SQLite and uploaded screenshots are stored on the same server instance. On Render's ephemeral filesystem, data can be lost after a restart or redeploy; use persistent storage and backups for durable records. Keep the database and uploads private. This setup alone does not meet the production requirements above.

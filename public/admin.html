@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Login | Social Money Nest</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/admin.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"> <span class="brand-icon">S</span><span>Social <span class="brand-accent">Money</span> Nest<small>EARN. GROW. THRIVE.</small></span></a>
+    <nav><a href="/">Customer Login</a></nav>
+  </header>
+  <main class="admin-login-page">
+    <section class="admin-login-card">
+      <div class="eyebrow">ADMIN PORTAL</div>
+      <h1>Admin Login</h1>
+      <p>Sign in with your administrator mobile number and password.</p>
+      <form id="admin-login-form" class="form">
+        <label>Admin mobile number<input name="mobile" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required autocomplete="username"></label>
+        <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+        <button class="button primary full" type="submit">Sign in to admin panel</button>
+      </form>
+      <div id="admin-error" class="error" role="alert" aria-live="polite"></div>
+      <a class="back-link" href="/">← Back to customer and worker login</a>
+    </section>
+  </main>
+</body>
+</html>

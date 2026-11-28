@@ -10,7 +10,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/"> <span class="brand-icon">S</span><span>Social <span class="brand-accent">Money</span> Nest<small>EARN. GROW. THRIVE.</small></span></a>
-    <nav><a href="#plans">Plans</a><a href="#how">How It Works</a><button class="nav-login" data-open="login">Login <span>↗</span></button><button class="nav-advertiser" data-open="advertiser-login">Advertise With Us</button></nav>
+    <nav><a href="#plans">Plans</a><a href="#how">How It Works</a><button class="nav-login" data-open="login">Customer Login <span>↗</span></button><button class="nav-advertiser" data-open="advertiser-login">Advertise With Us</button></nav>
   </header>
   <main id="app">
     <div id="landing">
@@ -19,7 +19,7 @@
           <div class="eyebrow"><span class="live-dot"></span> Social Media Tasks Marketplace</div>
           <h1>Every Day's Work,<br><em>Every Day Earning.</em></h1>
           <p>Complete engaging social media tasks from your chosen plan, track your progress, and earn daily rewards. Work with top brands and creators on social campaigns.</p>
-          <div class="hero-actions"><a class="button primary" href="#plans">View Plans <span>↗</span></a><button class="button nav-login" data-open="login">Login</button><button class="button advertiser" data-open="advertiser-login">Advertise With Us</button></div>
+          <div class="hero-actions"><a class="button primary" href="#plans">View Plans <span>↗</span></a><button class="button nav-login" data-open="login">Customer Login</button><button class="button advertiser" data-open="advertiser-login">Advertise With Us</button></div>
           <div class="hero-note"><span class="check-icon">✓</span> Payments verified after task completion on social media</div>
         </div>
         <div class="hero-art" aria-hidden="true">
@@ -146,7 +146,7 @@
     <div class="modal-head"><div><div class="eyebrow">WELCOME TO SOCIAL MONEY NEST</div><h2 id="auth-title">Welcome Back.</h2></div><button class="icon-button" id="close-auth" aria-label="Close">×</button></div>
     <div class="auth-tabs"><button id="login-tab" class="selected">Login</button><button id="register-tab">Register</button></div>
     <form id="login-form" class="form"><label>Mobile Number<input name="mobile" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required placeholder="10 digit mobile number"></label><label>Password<input name="password" type="password" required placeholder="Enter your password"></label><button class="button primary full">Login Now ↗</button></form>
-    <form id="register-form" class="form hidden"><label>Full Name<input name="name" maxlength="100" required></label><label>Mobile Number<input name="mobile" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Registration Key<input name="key" required></label><label>Referral Code <small>(Optional)</small><input name="referral"></label><button class="button primary full">Create ID ↗</button><p class="fineprint">Password will be provided by our team. Change it after login.</p></form>
+    <form id="register-form" class="form hidden"><label>Full Name<input name="name" maxlength="100" required></label><label>Mobile Number<input name="mobile" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Registration Key<input name="key" required></label><label>Create Password (at least 12 characters)<input type="password" name="password" minlength="12" maxlength="200" required></label><label>Referral Code <small>(Optional)</small><input name="referral"></label><button class="button primary full">Create Account ↗</button><p class="fineprint">Create and remember your own password. It is securely stored.</p></form>
     <div id="auth-error" class="error" role="alert"></div>
   </dialog>
   <dialog id="advertiser-login-dialog">
