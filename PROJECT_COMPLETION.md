@@ -343,8 +343,7 @@ add-website/
 │   ├── app.js                      ← Frontend logic
 │   ├── style.css                   ← Styling
 │   └── [screenshots, files]
-├── data/
-│   └── app.sqlite                  ← Database (created on startup)
+├── uploads/                        ← Private uploaded task screenshots
 └── DOCUMENTATION/
     ├── FEATURES_CHECKLIST.md       ← Feature breakdown
     ├── IMPLEMENTATION_SUMMARY.md   ← Full implementation guide
@@ -491,9 +490,8 @@ withdrawals:
    ```
 
 4. **Database:**
-   - Automatically created on first run
-   - SQLite (no additional DB needed)
-   - Location: `data/app.sqlite`
+   - Configure `MONGODB_URI` to connect to MongoDB Atlas
+   - Collections and indexes are initialized on startup
 
 5. **HTTPS:**
    - Required for production

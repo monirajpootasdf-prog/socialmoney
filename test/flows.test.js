@@ -5,70 +5,17 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
+const { createMemoryStore } = require('../database');
 const { createApp } = require('../server');
 
-test('migrates existing databases for worker controls and task links', t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-migration-test-'));
-  const legacyDb = new DatabaseSync(path.join(dir, 'app.sqlite'));
-  legacyDb.exec(`CREATE TABLE users (
-    id INTEGER PRIMARY KEY, mobile TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'worker', plan INTEGER, balance INTEGER NOT NULL DEFAULT 0,
-    referral_code TEXT UNIQUE, referred_by INTEGER REFERENCES users(id), last_activity TEXT NOT NULL,
-    notice TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
-  );
-  CREATE TABLE tasks (
-    id INTEGER PRIMARY KEY, date TEXT NOT NULL, plan INTEGER NOT NULL, title TEXT NOT NULL,
-    instructions TEXT NOT NULL, reward INTEGER NOT NULL, screenshot INTEGER NOT NULL DEFAULT 0
-  );`);
-  legacyDb.close();
-  const { db } = createApp({ dataDir: dir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
-  t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const userColumns = db.prepare('PRAGMA table_info(users)').all().map(column => column.name);
-  const taskColumns = db.prepare('PRAGMA table_info(tasks)').all().map(column => column.name);
-  assert.ok(userColumns.includes('blocked'));
-  assert.ok(userColumns.includes('deleted_at'));
-  assert.ok(userColumns.includes('must_change_password'));
-  assert.ok(taskColumns.includes('link'));
-});
-
-test('copies the previous SQLite database into a new persistent data directory once', t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-disk-migration-test-'));
-  const legacyDir = path.join(dir, 'data');
-  const persistentDir = path.join(dir, 'persistent');
-  let legacyDb;
-  let migratedDb;
-  let reopenedDb;
-  t.after(() => {
-    if (reopenedDb) reopenedDb.close();
-    if (migratedDb) migratedDb.close();
-    if (legacyDb) legacyDb.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  const legacy = createApp({ dataDir: legacyDir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
-  legacyDb = legacy.db;
-  legacy.db.prepare('INSERT INTO registration_keys (key_hash,kind,plan,key_text,created_at) VALUES (?,?,?,?,?)')
-    .run('legacy-key-hash', 'registration', 999, 'LEGACY-KEY', new Date().toISOString());
-  assert.ok(fs.existsSync(path.join(legacyDir, 'app.sqlite-wal')));
-
-  const migrated = createApp({
-    dataDir: persistentDir,
-    legacyDataDir: legacyDir,
-    adminMobile: '9000000000',
-    adminPassword: 'a-secure-admin-password'
-  });
-  migratedDb = migrated.db;
-  assert.equal(migrated.db.prepare('SELECT key_text FROM registration_keys').get().key_text, 'LEGACY-KEY');
-
-  legacy.db.prepare("UPDATE registration_keys SET key_text='CHANGED-LEGACY-KEY'").run();
-  const reopened = createApp({ dataDir: persistentDir, legacyDataDir: legacyDir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
-  reopenedDb = reopened.db;
-  assert.equal(reopened.db.prepare('SELECT key_text FROM registration_keys').get().key_text, 'LEGACY-KEY');
+test('requires an Atlas connection string instead of falling back to local storage', async () => {
+  const { createMongoStore } = require('../database');
+  await assert.rejects(createMongoStore(''), /MONGODB_URI is required/);
 });
 
 test('registration, task review, withdrawal, renewal and webinar flows', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-test-'));
-  const { app, db } = createApp({ dataDir: dir, adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
+  const { app, db } = await createApp({ uploadDir: dir, db: createMemoryStore(), adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
   const server = await new Promise(resolve => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });
@@ -112,14 +59,19 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/register', { mobile: '9111111111', name: 'First', key: key1.key, password: firstPassword })).status, 200);
   assert.equal((await post('/api/admin/login', { mobile: '9111111111', password: firstPassword })).status, 401);
   assert.equal((await post('/api/register', { mobile: '9222222222', name: 'Second', key: key1.key, password: firstPassword })).status, 400);
-  const first = (await post('/api/login', { mobile: '9111111111', password: firstPassword })).cookie;
+  const firstLogin = await post('/api/login', { mobile: '9111111111', password: firstPassword });
+  const first = firstLogin.cookie;
+  assert.equal(firstLogin.status, 200);
   const workerAdminPage = await fetch(base + '/admin', { headers: { cookie: first } });
   assert.match(await workerAdminPage.text(), /Admin Login/);
-  const firstMe = (await request('/api/me', { cookie: first })).result;
+  const firstMeResponse = await request('/api/me', { cookie: first });
+  assert.equal(firstMeResponse.status, 200);
+  const firstMe = firstMeResponse.result;
   const key2 = (await post('/api/admin/keys', { kind: 'registration', plan: 1999 }, admin)).result;
   const secondPassword = 'SecondPass456!';
   assert.equal((await post('/api/register', { mobile: '9222222222', name: 'Second', key: key2.key, password: secondPassword, referral: firstMe.referral_code })).status, 200);
-  assert.equal((await request('/api/me', { cookie: first })).result.balance, 100);
+  const referrerMe = await request('/api/me', { cookie: first });
+  assert.equal(referrerMe.result.balance, 100);
   const second = (await post('/api/login', { mobile: '9222222222', password: secondPassword })).cookie;
   const secondMe = (await request('/api/me', { cookie: second })).result;
   const keyHistory = (await request('/api/admin', { cookie: admin })).result.keys;
@@ -155,14 +107,14 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await request('/api/admin', { cookie: admin })).result.summary.task_rewards_today, 10);
   assert.equal((await post('/api/withdrawals', { amount: 999, method: 'UPI', details: 'id@upi' }, first)).status, 400);
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 400);
-  db.prepare('UPDATE users SET balance=1000 WHERE mobile=?').run('9111111111');
+  await db.updateOne('users', { mobile: '9111111111' }, { $set: { balance: 1000 } });
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 0);
   const withdrawal = (await request('/api/admin', { cookie: admin })).result.withdrawals[0];
   assert.equal((await post(`/api/admin/withdrawals/${withdrawal.id}`, { status: 'rejected' }, admin)).status, 200);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 1000);
   assert.equal((await post(`/api/admin/withdrawals/${withdrawal.id}`, { status: 'rejected' }, admin)).status, 400);
-  db.prepare('UPDATE users SET last_activity=? WHERE mobile=?').run(new Date(Date.now() - 11 * 86400000).toISOString(), '9111111111');
+  await db.updateOne('users', { mobile: '9111111111' }, { $set: { last_activity: new Date(Date.now() - 11 * 86400000).toISOString() } });
   assert.equal((await request('/api/me', { cookie: first })).result.expired, true);
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
   const renewal = (await post('/api/admin/keys', { kind: 'renewal', mobile: '9111111111' }, admin)).result;
@@ -174,7 +126,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/admin/tasks', { ...task, plan: 1999, reward: 13, screenshot: false, link: '' }, admin)).status, 200);
   const secondTask = (await request('/api/worker', { cookie: second })).result.tasks[0];
   assert.equal((await post(`/api/tasks/${secondTask.id}/submit`, new FormData(), second)).status, 200);
-  db.prepare('UPDATE users SET last_activity=? WHERE mobile=?').run(new Date(Date.now() - 11 * 86400000).toISOString(), '9222222222');
+  await db.updateOne('users', { mobile: '9222222222' }, { $set: { last_activity: new Date(Date.now() - 11 * 86400000).toISOString() } });
   const lateSubmission = (await request('/api/admin', { cookie: admin })).result.submissions.find(s => s.mobile === '9222222222');
   assert.equal((await post(`/api/admin/submissions/${lateSubmission.id}`, { status: 'approved' }, admin)).status, 200);
   assert.equal((await request('/api/me', { cookie: second })).result.expired, true);
@@ -211,7 +163,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.match(temporaryPassword, /[a-z]/);
   assert.match(temporaryPassword, /\d/);
   assert.match(temporaryPassword, /[^A-Za-z0-9\s]/);
-  assert.notEqual(db.prepare('SELECT password FROM users WHERE id=?').get(secondMe.id).password, temporaryPassword);
+  assert.notEqual((await db.findOne('users', { id: secondMe.id })).password, temporaryPassword);
   assert.equal((await request('/api/me', { cookie: second })).status, 401);
   const temporaryLogin = await post('/api/login', { mobile: '9222222222', password: temporaryPassword });
   assert.equal(temporaryLogin.status, 200);

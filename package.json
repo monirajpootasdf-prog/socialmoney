@@ -12,6 +12,7 @@
   "dependencies": {
     "express": "^5.1.0",
     "helmet": "^8.1.0",
+    "mongodb": "^7.9.1",
     "multer": "^2.0.2"
   }
 }

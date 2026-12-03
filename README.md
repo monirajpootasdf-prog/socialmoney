@@ -8,11 +8,13 @@ Initial version of the website, worker dashboard, and admin dashboard. Requires 
 npm.cmd install
 $env:ADMIN_MOBILE = '9000000000'
 $env:ADMIN_PASSWORD = 'replace-with-a-long-unique-password'
+$env:MONGODB_URI = 'mongodb+srv://worknest_app:<password>@<cluster-host>/worknest?retryWrites=true&w=majority'
+$env:MONGODB_DATABASE = 'worknest'
 $env:WHATSAPP_NUMBER = '919000000000'
 npm.cmd start
 ```
 
-Replace the example phone numbers with your own. Keep `ADMIN_PASSWORD` at least 12 characters long. Open `http://127.0.0.1:3000` in a browser. Data is stored in the `data` folder; set `DATA_DIR` to change its location. The admin account is created only when the database is first initialized. Changing environment variables later does not change its password; use the Account tab to change it.
+Replace the example values with your own Atlas cluster details. Keep `ADMIN_PASSWORD` at least 12 characters long and never commit real credentials. `MONGODB_URI` is required; the app connects to Atlas and creates its collections/indexes on startup. The admin account is created only on the first startup. Changing environment variables later does not change its password; use the Account tab to change it. Uploaded task screenshots are stored in `uploads` locally; set `UPLOAD_DIR` to a persistent private mount in production.
 
 Run tests with `npm.cmd test`.
 
@@ -33,4 +35,4 @@ Dashboard income includes registrations, renewals, and approved webinar payments
 
 **This is not production-ready for real customer funds or bank data.** Legal and financial review, an independent security review, admin MFA, customer identity/mobile verification, password recovery, secure handling and encryption of bank data, privacy notices and consent, backups and restoration, monitoring, payment reconciliation, and operational procedures are still needed. There is no feature to revoke an incorrect key or resubmit rejected tasks/webinar requests.
 
-For hosting on Render, set `HOST=0.0.0.0`, `NODE_ENV=production`, and `APP_ORIGIN` to the exact HTTPS origin without a trailing slash. `WHATSAPP_NUMBER` defaults to `916269065434`; override it with digits only, including the country code, if needed. Add a Render persistent disk mounted at `/var/data`; production automatically uses that mount, or you can set `DATA_DIR` to another persistent mount path. On first startup with a new mount, the app copies the previous SQLite database and its write-ahead log when they are still available. Persistent disks may incur a hosting charge. Back up the database regularly. Records already lost from an ephemeral filesystem can only be restored from an existing backup. Keep the database and uploads private. This setup alone does not meet the production requirements above.
+For hosting on Render, set `HOST=0.0.0.0`, `NODE_ENV=production`, and `APP_ORIGIN` to the exact HTTPS origin without a trailing slash. Add `MONGODB_URI` as a secret environment variable in Render (never commit it); the Atlas database user should have only `readWrite` access to the app database. Set `MONGODB_DATABASE=worknest` if using a different database name. `WHATSAPP_NUMBER` defaults to `916269065434`; override it with digits only, including the country code, if needed. For screenshot persistence, set `UPLOAD_DIR=/var/data` and mount a private Render disk at `/var/data`; the database itself is stored in Atlas. Back up Atlas regularly and keep the database and uploads private. This setup alone does not meet the production requirements above.
