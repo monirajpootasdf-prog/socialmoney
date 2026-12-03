@@ -4,7 +4,8 @@ const $ = selector => document.querySelector(selector);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = value => `₹${Number(value).toLocaleString('en-IN')}`;
 const date = value => value ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '—';
-const badge = value => `<span class="badge ${esc(value)}">${esc(({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected', paid: 'Paid', expired: 'Inactive', blocked: 'Blocked' })[value] || value)}</span>`;
+const shortDate = value => value ? new Date(value).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }) : '—';
+const badge = value => `<span class="badge ${esc(value)}">${esc(({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected', paid: 'Paid', expired: 'Inactive', blocked: 'Blocked', verified: 'Verified', active: 'Active' })[value] || value)}</span>`;
 let config, me, data, tab = 'overview';
 let toastTimer;
 function toast(message) {
@@ -70,7 +71,8 @@ function workerView() {
   if (tab === 'overview') return `<div class="stats">${stat('Available balance', money(me.balance))}${stat('Your plan', money(me.plan))}${stat("Today's tasks", `${data.tasks.length} / ${p.tasks}`)}${stat('Withdrawal target*', `${p.days} days`)}</div>
     ${me.expired ? `<div class="alert">Your account is inactive. The renewal fee is ${money(me.plan * 30 / 100)}. Contact us on WhatsApp to renew.<div class="inline">${contact('Contact on WhatsApp', `I need to renew the account for mobile ${me.mobile}.`)}</div><form class="inline" data-form="renew"><input name="key" placeholder="Renewal key" required><button class="button primary">Renew account</button></form></div>` : ''}
     <div class="columns"><div class="panel"><h3>Today's tasks</h3>${data.tasks.length ? data.tasks.map(t => `<div class="item"><div class="item-head"><div><h4>${esc(t.title)}</h4><p>${esc(t.instructions)}</p><span class="list-meta">${money(t.reward)} ${t.screenshot ? ' · Screenshot required' : ''}</span></div>${t.status ? badge(t.status) : ''}</div>${t.link ? `<p><a class="button light" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open task</a></p>` : ''}${t.note ? `<p>Admin: ${esc(t.note)}</p>` : ''}${!t.status && !me.expired ? `<form class="inline" data-form="task" data-id="${t.id}" enctype="multipart/form-data">${t.screenshot ? '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" required>' : '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" aria-label="Optional screenshot">'}<button class="button primary">Submit</button></form>` : ''}</div>`).join('') : empty("No tasks are available today.")}</div>
-    <div class="panel"><h3>Your referral code</h3><p>Share this code when someone registers. You will receive 5% of their plan fee, rounded to the nearest rupee.</p><div class="key-result">${esc(me.referral_code)}</div><p class="fineprint">${data.referrals.length} referrals · Task earnings are credited after admin approval.</p></div></div>`;
+    <div class="panel"><h3>Your referral code</h3><p>Share this code when someone registers. You will receive 5% of their plan fee, rounded to the nearest rupee.</p><div class="key-result">${esc(me.referral_code)}</div><p class="fineprint">${data.referrals.length} team members · Daily status is based on viewing an ad today.</p>${table(['Team member','Joining date','Daily ad status'], data.referrals.map(member => [esc(member.name), esc(shortDate(member.created_at)), `<span class="badge ${member.active ? 'approved' : 'expired'}">${member.active ? 'Active' : 'Inactive'}</span>`]))}</div></div>
+    ${data.campaigns.length ? `<div class="panel"><h3>Sponsored ads</h3><p class="fineprint">Viewing an ad marks you active for today.</p>${data.campaigns.map(ad => `<article class="campaign-card" data-campaign-id="${ad.id}"><span class="eyebrow">Sponsored · ${esc(ad.business_name)}</span><h3>${esc(ad.headline)}</h3><p>${esc(ad.message)}</p><a class="button light" href="${esc(ad.link)}" target="_blank" rel="noopener noreferrer">View offer ↗</a></article>`).join('')}</div>` : ''}`;
   if (tab === 'wallet') return `<div class="columns"><div class="panel"><h3>Withdrawal request</h3><p class="fineprint">Minimum withdrawal: ₹1,000. The amount is reserved from your balance when you request it and returned if the request is declined. The ${p.days}-day period is a manual payment target, not a guarantee.</p><form class="form" data-form="withdraw"><label>Amount (₹)<input type="number" min="1000" step="1" name="amount" required></label><label>Method<select name="method"><option value="UPI">UPI</option><option value="bank">Bank account</option></select></label><label>UPI ID or account number, IFSC, and account name<textarea name="details" maxlength="300" required></textarea></label><button class="button primary">Submit request</button></form></div><div class="panel"><h3>Withdrawal history</h3>${table(['Date','Amount','Status','Note'], data.withdrawals.map(w => [esc(date(w.created_at)), esc(money(w.amount)), badge(w.status), esc(w.note || '—')]))}</div></div><div class="panel"><h3>Earnings history</h3>${table(['Date','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)), esc(l.kind), esc(money(l.amount)), esc(l.note)]))}</div>`;
   if (tab === 'webinars') return `<div class="panel"><h3>Webinars · ₹99</h3><p class="fineprint">Pay via WhatsApp first, then submit a request. The link will be available after the admin confirms payment.</p>${contact('Contact us to pay', `I want to pay ₹99 for a webinar. Mobile: ${me.mobile}`)}${data.webinars.length ? data.webinars.map(w => `<div class="item"><div class="item-head"><div><h4>${esc(w.title)}</h4><span class="list-meta">${esc(date(w.starts_at))}</span></div>${w.status ? badge(w.status) : ''}</div><div class="inline">${w.link ? `<a class="button primary" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">Open webinar ↗</a>` : !w.status ? `<button class="button light" data-action="webinar-request" data-id="${w.id}">Request payment confirmation</button>` : ''}</div></div>`).join('') : empty()}</div>`;
   return formsAccount();
@@ -81,7 +83,11 @@ function adminView() {
     const reviewed = r.total - r.pending;
     return `<div class="stats">${stat('Total workers', data.users.length)}${stat('Total income', money(s.income))}${stat('Total payouts', money(s.payout))}${stat('Pending tasks', r.pending)}${stat("Today's income / payouts", `${money(s.income_today)} / ${money(s.payout_today)}`)}${stat("Today's task rewards", money(s.task_rewards_today))}${stat('This month income / payouts', `${money(s.income_month)} / ${money(s.payout_month)}`)}${stat('Approval rate', reviewed ? `${Math.round(r.approved / reviewed * 100)}%` : '—')}${stat('Pending withdrawals', data.pendingWithdrawals)}</div><div class="panel"><h3>Worker activity today</h3>${table(['Name / mobile','Plan','Submitted today','Status','Actions'], data.users.map(u => [esc(`${u.name} · ${u.mobile}`), esc(money(u.plan)), esc(u.submitted_today ? `${u.submitted_today} tasks` : 'No tasks'), u.blocked ? badge('blocked') : u.expired ? badge('expired') : badge('Active'), `<div class="inline"><button class="button light" data-action="toggle-user-block" data-id="${u.id}" data-blocked="${u.blocked ? 'true' : 'false'}">${u.blocked ? 'Unblock' : 'Block'}</button><button class="button light" data-action="delete-user" data-id="${u.id}">Delete</button></div>`]))}</div>`;
   }
-  if (tab === 'keys') return `<div class="columns"><div class="panel"><h3>Generate registration keys</h3><p class="fineprint">Confirm payment before issuing a key. The user will create their own password during registration.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="registration"><label>Plan<select name="plan">${planOptions()}</select></label><label>Number of keys (1–100)<input type="number" name="count" min="1" max="100" value="1" required></label><button class="button primary">Generate keys</button></form></div><div class="panel"><h3>Generate renewal key</h3><p class="fineprint">For inactive accounts only. The fee is 30% of the worker's plan.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="renewal"><label>Worker mobile number<input name="mobile" pattern="[0-9]{10}" required></label><button class="button primary">Generate renewal key</button></form></div></div><div id="key-result"></div><div class="panel"><h3>Key history</h3><p class="fineprint">Generated and used keys are listed here. Older keys created before key history was added cannot be recovered.</p>${table(['Key','Type','Plan','Status','Created','Used','Worker'], data.keys.map(k => [esc(k.key || 'Unavailable (legacy key)'), esc(k.kind), esc(money(k.plan)), k.used_at ? 'Used' : 'Available', esc(date(k.created_at)), esc(k.used_at ? date(k.used_at) : '—'), esc(k.name ? `${k.name} · ${k.mobile}` : k.mobile || '—')]))}</div>`;
+  if (tab === 'keys') return `<div class="columns"><div class="panel"><h3>Generate registration keys</h3><p class="fineprint">Confirm payment before issuing a key. The user will create their own password during registration.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="registration"><label>Plan<select name="plan">${planOptions()}</select></label><label>Number of keys (1–100)<input type="number" name="count" min="1" max="100" value="1" required></label><button class="button primary">Generate keys</button></form></div><div class="panel"><h3>Generate renewal key</h3><p class="fineprint">For inactive accounts only. The fee is 30% of the worker's plan.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="renewal"><label>Worker mobile number<input name="mobile" pattern="[0-9]{10}" required></label><button class="button primary">Generate renewal key</button></form></div><div class="panel"><h3>Generate advertiser keys</h3><p class="fineprint">Create one-time keys for businesses to register an advertiser account.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="advertiser"><label>Number of keys (1–100)<input type="number" name="count" min="1" max="100" value="1" required></label><button class="button primary">Generate advertiser keys</button></form></div></div><div id="key-result"></div><div class="panel"><h3>Key history</h3><p class="fineprint">Generated and used keys are listed here. Older keys created before key history was added cannot be recovered.</p>${table(['Key','Type','Plan','Status','Created','Used','Worker'], data.keys.map(k => [esc(k.key || 'Unavailable (legacy key)'), esc(k.kind), esc(k.plan ? money(k.plan) : '—'), k.used_at ? 'Used' : 'Available', esc(date(k.created_at)), esc(k.used_at ? date(k.used_at) : '—'), esc(k.name ? `${k.name} · ${k.mobile}` : k.mobile || '—')]))}</div>`;
+  if (tab === 'advertisers') return `<div class="panel"><h3>Advertiser accounts</h3>${table(['Business','Email','Phone','Status','Joined','Action'], data.advertisers.map(advertiser => [esc(advertiser.business_name), esc(advertiser.email), esc(advertiser.phone), badge(advertiser.status), esc(date(advertiser.created_at)), `<button class="button light" data-action="advertiser-status" data-status="${advertiser.status === 'blocked' ? 'verified' : 'blocked'}" data-id="${advertiser.id}">${advertiser.status === 'blocked' ? 'Unblock' : 'Block'}</button>`]))}</div><div class="panel"><h3>Ad requests · ₹199 / 24 hours</h3><p class="fineprint">Confirm the ₹199 payment before activating. Active ads appear on worker dashboards for 24 hours.</p>${table(['Business','Ad','Status','Created','Action'], data.campaigns.map(campaign => {
+    const status = campaign.status === 'active' && Date.parse(campaign.ends_at) <= Date.now() ? 'expired' : campaign.status;
+    return [esc(campaign.business_name), `${esc(campaign.headline)}<br><span class="list-meta">${esc(campaign.message)}</span><br><a href="${esc(campaign.link)}" target="_blank" rel="noopener noreferrer">Destination ↗</a>`, badge(status), esc(date(campaign.created_at)), campaign.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="campaign-status" data-status="active" data-id="${campaign.id}">Confirm ₹199 &amp; run</button><button class="button light" data-action="campaign-status" data-status="rejected" data-id="${campaign.id}">Reject</button></div>` : campaign.status === 'active' ? esc(`Ends ${date(campaign.ends_at)}`) : '—'];
+  }))}</div>`;
   if (tab === 'tasks') return `<div class="columns"><div class="panel"><h3>Create daily tasks</h3><p class="fineprint">Task count and total reward for each plan cannot exceed its daily limits. The ₹999 plan pays ₹10 per task. Keep the sum of task rewards within the plan's daily earnings limit. Tasks with no submissions can be deleted and corrected.</p><form class="form form-grid" data-form="create-task"><label>Plan<select name="plan">${planOptions()}</select></label><label>Date (India)<input type="date" name="date" value="${esc(new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date()))}" required></label><label class="wide">Title<input name="title" maxlength="120" required></label><label class="wide">Instructions<textarea name="instructions" maxlength="2000" required></textarea></label><label class="wide">Task link (optional, HTTPS)<input type="url" name="link" maxlength="2048" placeholder="https://..."></label><label>Task rate (₹)<input type="number" name="reward" min="1" step="1" required></label><label>Screenshot<select name="screenshot"><option value="false">Optional</option><option value="true">Required</option></select></label><button class="button primary wide">Create task</button></form></div><div class="panel"><h3>Created tasks</h3>${table(['Date','Plan','Task','Link','Rate',''], data.tasks.map(t => [esc(t.date), esc(money(t.plan)), esc(t.title), t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '—', esc(money(t.reward)), `<button class="button light" data-action="delete-task" data-id="${t.id}">Delete</button>`]))}</div></div>`;
   if (tab === 'reviews') return `<div class="panel"><h3>Task review</h3>${table(['Worker','Task','Amount','Screenshot','Status','Action'], data.submissions.map(s => [esc(`${s.name} · ${s.mobile}`), `${esc(s.title)}<br><span class="list-meta">${esc(s.date)}</span>`, esc(money(s.reward)), s.has_screenshot ? `<a class="submission-preview-link" href="/api/admin/submissions/${s.id}/screenshot" target="_blank" rel="noopener noreferrer"><img class="submission-preview" src="/api/admin/submissions/${s.id}/screenshot" alt="Screenshot from ${esc(s.name)}" loading="lazy"></a>` : '—', badge(s.status), s.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="review" data-status="approved" data-id="${s.id}">Approve</button><button class="button light" data-action="review" data-status="rejected" data-id="${s.id}">Reject</button></div>` : esc(s.note)]))}</div>`;
   if (tab === 'withdrawals') return `<div class="panel"><h3>Withdrawal requests</h3><p class="fineprint">Select “Mark paid” only after the payment has actually been sent. The target payment time is based on the plan and request date.</p>${table(['Worker','Request','Details','Status','Action'], data.withdrawals.map(w => [esc(`${w.name} · ${w.mobile}`), `${esc(money(w.amount))}<br>${esc(date(w.created_at))}<br><span class="list-meta">Target: ${esc(config.plans.find(p => p.price === w.plan).days)} days</span>`, `${esc(w.method)}<br>${esc(w.details)}`, badge(w.status), w.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="withdraw-review" data-status="paid" data-id="${w.id}">Mark paid</button><button class="button light" data-action="withdraw-review" data-status="rejected" data-id="${w.id}">Reject</button></div>` : esc(w.note)]))}</div>`;
@@ -90,27 +96,60 @@ function adminView() {
   if (tab === 'ledger') return `<div class="panel"><h3>Recent transactions</h3><p class="fineprint">Income includes registrations, renewals, and approved webinar payments. Payouts include withdrawals that were actually paid.</p>${table(['Date','Worker','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)),esc(l.mobile || '—'),esc(l.kind),esc(money(l.amount)),esc(l.note)]))}</div>`;
   return formsAccount();
 }
+function advertiserView() {
+  const campaigns = data.campaigns;
+  return `<div class="columns"><div class="panel"><h3>Run an ad · ₹199 / 24 hours</h3><p class="fineprint">Your ad is shown on customer dashboards after we confirm the ₹199 payment. Contact us on WhatsApp after submitting your ad request.</p><form class="form" data-form="campaign"><label>Ad headline<input name="headline" maxlength="100" required></label><label>Ad message<textarea name="message" maxlength="500" required></textarea></label><label>Destination link (HTTPS)<input type="url" name="link" maxlength="2048" placeholder="https://example.com" required></label><button class="button primary">Submit ad request</button></form>${contact('WhatsApp to confirm ₹199 payment', `Hello, I submitted a ₹199 ad request for ${me.name} (${me.email}). Please confirm the payment.`)}</div><div class="panel"><h3>Your ad requests</h3>${table(['Ad','Price','Status','Duration'], campaigns.map(campaign => [
+    `${esc(campaign.headline)}<br><span class="list-meta">${esc(campaign.message)}</span>`,
+    esc(money(campaign.price)),
+    badge(campaign.status === 'active' && Date.parse(campaign.ends_at) <= Date.now() ? 'expired' : campaign.status),
+    campaign.started_at ? `${esc(date(campaign.started_at))} – ${esc(date(campaign.ends_at))}` : 'Starts after payment confirmation'
+  ]))}</div></div>`;
+}
 function renderDashboard() {
   const isAdmin = me.role === 'admin';
+  const isAdvertiser = me.role === 'advertiser';
   const mustChangePassword = me.role === 'worker' && me.must_change_password;
-  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['keys','Registration keys'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['workers','Workers'],['webinars','Webinars'],['ledger','Ledger'],['account','Account']] : [['overview','My tasks'],['wallet','Wallet'],['webinars','Webinars'],['account','Account']];
-  $('#dashboard').innerHTML = `<div class="dash-head"><div><div class="eyebrow">${isAdmin ? 'ADMIN WORKSPACE' : 'WORKER WORKSPACE'}</div><h1>Hello, ${esc(me.name)} 👋</h1><p>${isAdmin ? 'Monitor your team and activity.' : 'Your work and progress for today.'}</p></div><div class="dash-actions"><button class="button light" data-action="refresh">Refresh ↻</button><button class="button light" data-action="logout">Log out</button></div></div>${mustChangePassword ? '<p class="fineprint">Your password was reset by an admin. Change it to continue.</p>' : ''}<nav class="dash-nav">${tabs.map(([id,label]) => `<button data-tab="${id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>${isAdmin ? adminView() : workerView()}`;
+  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['keys','Registration keys'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['wallet','Wallet'],['webinars','Webinars'],['account','Account']];
+  $('#dashboard').innerHTML = `<div class="dash-head"><div><div class="eyebrow">${isAdmin ? 'ADMIN WORKSPACE' : isAdvertiser ? 'ADVERTISER WORKSPACE' : 'WORKER WORKSPACE'}</div><h1>Hello, ${esc(me.name)} 👋</h1><p>${isAdmin ? 'Monitor your team and activity.' : isAdvertiser ? 'Create and track your ads.' : 'Your work and progress for today.'}</p></div><div class="dash-actions"><button class="button light" data-action="refresh">Refresh ↻</button><button class="button light" data-action="logout">Log out</button></div></div>${mustChangePassword ? '<p class="fineprint">Your password was reset by an admin. Change it to continue.</p>' : ''}<nav class="dash-nav">${tabs.map(([id,label]) => `<button data-tab="${id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>${isAdmin ? adminView() : isAdvertiser ? (tab === 'account' ? formsAccount() : advertiserView()) : workerView()}`;
 }
 async function loadDashboard() {
   me = await api('/api/me');
+  $('#site-header').classList.add('authenticated');
   if (me.role === 'worker' && me.must_change_password) {
     tab = 'account';
     data = {};
   } else {
-    data = await api(me.role === 'admin' ? '/api/admin' : '/api/worker');
+    data = await api(me.role === 'admin' ? '/api/admin' : me.role === 'advertiser' ? '/api/advertiser/campaigns' : '/api/worker');
   }
   $('#landing').classList.add('hidden');
   $('#dashboard').classList.remove('hidden');
   renderDashboard();
+  if (me.role === 'worker') trackCampaignViews();
   if (me.role === 'worker' && me.notice && sessionStorage.getItem('notice') !== `${me.id}:${me.notice}`) {
     $('#notice-text').textContent = me.notice;
     sessionStorage.setItem('notice', `${me.id}:${me.notice}`);
     $('#notice-dialog').showModal();
+  }
+  function trackCampaignViews() {
+    const cards = [...document.querySelectorAll('[data-campaign-id]')];
+    if (!cards.length) return;
+    const report = card => {
+      card.dataset.viewReported = 'true';
+      api(`/api/ads/${card.dataset.campaignId}/view`, 'POST', {}).catch(error => toast(error.message));
+    };
+    if (!('IntersectionObserver' in window)) {
+      cards.forEach(report);
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+          observer.unobserve(entry.target);
+          report(entry.target);
+        }
+      }
+    }, { threshold: 0.5 });
+    cards.forEach(card => observer.observe(card));
   }
 }
 function formObject(form) { return Object.fromEntries(new FormData(form)); }
@@ -152,6 +191,8 @@ document.addEventListener('click', async event => {
       const blocked = button.dataset.blocked !== 'true';
       await api(`/api/admin/users/${id}/block`, 'POST', { blocked });
     }
+    if (action === 'advertiser-status') await api(`/api/admin/advertisers/${id}/status`, 'POST', { status });
+    if (action === 'campaign-status') await api(`/api/admin/campaigns/${id}/status`, 'POST', { status });
     if (action === 'delete-user') {
       if (!confirm('Remove this customer from active users? Login will be disabled, but their task and financial history will be kept.')) { button.disabled = false; return; }
       await api(`/api/admin/users/${id}/delete`, 'POST', {});
@@ -177,12 +218,28 @@ document.addEventListener('submit', async event => {
       $('#auth-dialog').close(); tab = 'overview'; await loadDashboard();
       return;
     }
+    if (form.id === 'advertiser-login-form') {
+      await api('/api/advertiser/login', 'POST', formObject(form));
+      $('#advertiser-login-dialog').close(); tab = 'campaigns'; await loadDashboard();
+      return;
+    }
+    if (form.id === 'advertiser-register-form') {
+      const result = await api('/api/advertiser/register', 'POST', formObject(form));
+      form.reset(); openAdvertiserAuth('login'); toast(result.message);
+      return;
+    }
     if (form.id === 'register-form') {
       await api('/api/register', 'POST', formObject(form));
       form.reset(); openAuth('login'); toast('Account created successfully. Log in using the password you created.'); return;
     }
     const type = form.dataset.form, values = formObject(form), id = form.dataset.id;
     if (type === 'password') { await api('/api/password', 'POST', values); toast('Password changed. Please login again.'); setTimeout(() => location.reload(), 1000); return; }
+    if (type === 'campaign') {
+      const result = await api('/api/advertiser/campaigns', 'POST', values);
+      await loadDashboard();
+      toast(result.message);
+      return;
+    }
     if (type === 'renew') await api('/api/renew', 'POST', values);
     if (type === 'task') await api(`/api/tasks/${id}/submit`, 'POST', new FormData(form));
     if (type === 'withdraw') await api('/api/withdrawals', 'POST', values);
@@ -190,7 +247,7 @@ document.addEventListener('submit', async event => {
       const result = await api('/api/admin/keys', 'POST', values);
       const rows = result.keys.map((item, index) => `<div class="key-result">${index + 1}. ${esc(item.key)}</div>`).join('');
       await loadDashboard();
-      $('#key-result').innerHTML = `<div class="panel"><h3>Generated keys</h3><p class="fineprint">Fee: ${esc(money(result.amount))} per key · Total: ${result.count}</p>${rows}<p class="fineprint">The keys are also saved in Key history below.</p></div>`;
+      $('#key-result').innerHTML = `<div class="panel"><h3>Generated keys</h3><p class="fineprint">${result.amount ? `Fee: ${esc(money(result.amount))} per key · ` : ''}Total: ${result.count}</p>${rows}<p class="fineprint">The keys are also saved in Key history below.</p></div>`;
       return;
     }
     if (type === 'create-task') { values.screenshot = values.screenshot === 'true'; await api('/api/admin/tasks', 'POST', values); }

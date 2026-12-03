@@ -8,9 +8,9 @@
   <script defer src="app.js"></script>
 </head>
 <body>
-  <header class="topbar">
+  <header class="topbar" id="site-header">
     <a class="brand" href="/"> <span class="brand-icon">S</span><span>Social <span class="brand-accent">Money</span> Nest<small>EARN. GROW. THRIVE.</small></span></a>
-    <nav><a href="#plans">Plans</a><a href="#how">How It Works</a><button class="nav-login" data-open="login">Customer Login <span>↗</span></button><button class="nav-advertiser" data-open="advertiser-login">Advertise With Us</button></nav>
+    <nav><a href="#how">How It Works</a><a href="#plans">Plans</a><button class="nav-login" data-open="login">Customer Login <span>↗</span></button><button class="nav-advertiser" data-open="advertiser-login">Advertise With Us</button></nav>
   </header>
   <main id="app">
     <div id="landing">
@@ -132,12 +132,12 @@
         </div>
       </section>
       
+      <section class="section how-section" id="how"><div class="wrap"><div class="eyebrow">01 / Easy Start</div><h2>Start Earning From Social Media Tasks</h2><div class="steps"><article><span>01</span><h3>Choose Your Plan</h3><p>Pick a plan that matches your availability and start earning from social media tasks.</p></article><article><span>02</span><h3>Create Your Account</h3><p>Register with your mobile number and get instant access to available tasks.</p></article><article><span>03</span><h3>Complete Social Tasks</h3><p>Like, share, follow, comment and engage with brands on social media. Submit and earn!</p></article></div></div></section>
       <section class="section wrap" id="plans">
-        <div class="section-heading"><div><div class="eyebrow">01 / Choose Your Plan</div><h2>Social Media Tasks Waiting for You</h2><p>Select your preferred plan and join our community of social media workers. Get access to exclusive campaigns from top brands.</p></div><span class="section-mark">✳</span></div>
+        <div class="section-heading"><div><div class="eyebrow">02 / Choose Your Plan</div><h2>Social Media Tasks Waiting for You</h2><p>Select your preferred plan and join our community of social media workers. Get access to exclusive campaigns from top brands.</p></div><span class="section-mark">✳</span></div>
         <div class="plan-grid" id="plan-cards"></div>
         <p class="fineprint">Earnings are only credited for approved tasks. If no tasks are approved within 10 days, your ID will be deactivated; renewal fee is 30% of the plan. *Withdrawal time is a manual payment target, not guaranteed.</p>
       </section>
-      <section class="section how-section" id="how"><div class="wrap"><div class="eyebrow">02 / Easy Start</div><h2>Start Earning From Social Media Tasks</h2><div class="steps"><article><span>01</span><h3>Choose Your Plan</h3><p>Pick a plan that matches your availability and start earning from social media tasks.</p></article><article><span>02</span><h3>Create Your Account</h3><p>Register with your mobile number and get instant access to available tasks.</p></article><article><span>03</span><h3>Complete Social Tasks</h3><p>Like, share, follow, comment and engage with brands on social media. Submit and earn!</p></article></div></div></section>
       <footer class="wrap footer"><div class="brand"><span class="brand-icon">S</span><span>Social <span class="brand-accent">Money</span> Nest</span></div><span>Every Day, Every Earning.</span><span>© Social Money Nest</span></footer>
     </div>
     <div id="dashboard" class="dashboard hidden"></div>
@@ -153,7 +153,7 @@
     <div class="modal-head"><div><div class="eyebrow">ADVERTISER PORTAL</div><h2>Grow Your Reach</h2></div><button class="icon-button" id="close-advertiser-login" aria-label="Close">×</button></div>
     <div class="auth-tabs"><button id="advertiser-login-tab" class="selected">Login</button><button id="advertiser-register-tab">Register</button></div>
     <form id="advertiser-login-form" class="form"><label>Email or Business Name<input name="email" required placeholder="Enter email or business name"></label><label>Password<input name="password" type="password" required placeholder="Enter your password"></label><button class="button primary full">Login ↗</button></form>
-    <form id="advertiser-register-form" class="form hidden"><label>Business Name<input name="business_name" maxlength="100" required></label><label>Email Address<input name="email" type="email" required></label><label>Contact Number<input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Unique Advertiser Key<input name="adv_key" required placeholder="Provided by Social Money Nest admin"></label><button class="button primary full">Create Account ↗</button><p class="fineprint">You'll receive your credentials after verification. Add funds via WhatsApp to start advertising.</p></form>
+    <form id="advertiser-register-form" class="form hidden"><label>Business Name<input name="business_name" maxlength="100" required></label><label>Email Address<input name="email" type="email" required></label><label>Contact Number<input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Unique Advertiser Key<input name="adv_key" required placeholder="Provided by Social Money Nest admin"></label><label>Create password<input name="password" type="password" minlength="8" maxlength="200" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^A-Za-z0-9 ]).{8,200}" title="Use at least 8 characters with uppercase, lowercase, a number, and a symbol." required></label><button class="button primary full">Create Account ↗</button><p class="fineprint">Use your one-time advertiser key to create an account. Submit an ad request for ₹199 per 24 hours.</p></form>
     <div id="advertiser-error" class="error" role="alert"></div>
   </dialog>
   <dialog id="notice-dialog"><div class="modal-head"><div><div class="eyebrow">Message For You</div><h2>Important Notice</h2></div><button class="icon-button" id="close-notice" aria-label="Close">×</button></div><p id="notice-text"></p><button class="button primary" id="notice-ok">I Understand</button></dialog>

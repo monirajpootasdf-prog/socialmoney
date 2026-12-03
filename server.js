@@ -9,6 +9,7 @@ const path = require('node:path');
 const { createMongoStore } = require('./database');
 
 const defaultWhatsAppNumber = '916269065434';
+const persistentSessionMs = 10 * 365 * 86400000;
 const plans = [
   { price: 999, tasks: 2, daily: 20, days: 5 },
   { price: 1999, tasks: 3, daily: 40, days: 4 },
@@ -25,7 +26,9 @@ function passwordHash(password) {
   return `${salt}:${crypto.scryptSync(password, salt, 64).toString('hex')}`;
 }
 function passwordMatches(password, stored) {
+  if (typeof stored !== 'string') return false;
   const [salt, digest] = stored.split(':');
+  if (!salt || !digest) return false;
   const actual = crypto.scryptSync(password, salt, 64);
   const expected = Buffer.from(digest, 'hex');
   return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
@@ -109,9 +112,14 @@ async function createApp(options = {}) {
   async function auth(req, res, next) {
     const cookie = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith('session='));
     const session = cookie && cookie.slice(8);
-    const record = session && await db.findOne('sessions', { token: hash(session), expires: { $gt: now() } });
-    const user = record && await db.findOne('users', { id: record.user_id });
+    const record = session && await db.findOne('sessions', { token: hash(session), $or: [{ expires: { $exists: false } }, { expires: { $gt: now() } }] });
+    let user = record && (record.user_id < 0
+      ? await db.findOne('advertisers', { id: -record.user_id, status: 'verified' })
+      : await db.findOne('users', { id: record.user_id }));
+    if (user && record.user_id < 0) user = { ...user, advertiser_id: user.id, id: record.user_id, role: 'advertiser' };
     if (!user || (user.role === 'worker' && (user.blocked || user.deleted_at))) return res.status(401).json({ error: 'Please log in.' });
+    if (record.expires) await db.updateOne('sessions', { token: hash(session) }, { $set: { expires: new Date(Date.now() + persistentSessionMs).toISOString() } });
+    sessionCookie(res, session);
     if (user.role === 'worker' && user.must_change_password && !['/api/me', '/api/password', '/api/logout'].includes(req.path)) {
       return res.status(403).json({ error: 'Change your temporary password before continuing.' });
     }
@@ -131,7 +139,7 @@ async function createApp(options = {}) {
     next();
   }
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
-  const sessionCookie = (res, raw) => res.cookie('session', raw, { httpOnly: true, secure: production, sameSite: 'strict', maxAge: 7 * 86400000, path: '/' });
+  const sessionCookie = (res, raw) => res.cookie('session', raw, { httpOnly: true, secure: production, sameSite: 'strict', maxAge: persistentSessionMs, path: '/' });
   app.get('/api/config', (req, res) => res.json({ plans, whatsapp }));
 
   app.post('/api/login', rateLimit, async (req, res) => {
@@ -139,7 +147,7 @@ async function createApp(options = {}) {
     const user = typeof mobile === 'string' && await db.findOne('users', { mobile, role: 'worker', blocked: { $ne: true }, deleted_at: { $exists: false } });
     if (!user || typeof password !== 'string' || password.length > 200 || !passwordMatches(password, user.password)) return res.status(401).json({ error: 'Mobile number or password is incorrect.' });
     const raw = token();
-    await db.insert('sessions', { token: hash(raw), user_id: user.id, expires: new Date(Date.now() + 7 * 86400000).toISOString() });
+    await db.insert('sessions', { token: hash(raw), user_id: user.id });
     sessionCookie(res, raw);
     res.json({ role: 'worker' });
   });
@@ -150,7 +158,7 @@ async function createApp(options = {}) {
       return res.status(401).json({ error: 'Admin mobile number or password is incorrect.' });
     }
     const raw = token();
-    await db.insert('sessions', { token: hash(raw), user_id: user.id, expires: new Date(Date.now() + 7 * 86400000).toISOString() });
+    await db.insert('sessions', { token: hash(raw), user_id: user.id });
     sessionCookie(res, raw);
     res.json({ role: 'admin' });
   });
@@ -189,22 +197,33 @@ async function createApp(options = {}) {
   });
   app.post('/api/advertiser/login', rateLimit, async (req, res) => {
     const { email, password } = req.body;
-    const advertiser = typeof email === 'string' && await db.findOne('advertisers', { $or: [{ email }, { business_name: email }] });
+    const login = typeof email === 'string' ? email.trim() : '';
+    const advertiser = login && await db.findOne('advertisers', { $or: [{ email: login.toLowerCase() }, { business_name: login }] });
     if (!advertiser || typeof password !== 'string' || password.length > 200 || !passwordMatches(password, advertiser.password)) return res.status(401).json({ error: 'Email or password is incorrect.' });
     if (advertiser.status !== 'verified') return res.status(403).json({ error: 'Your account is pending verification. Please contact support.' });
     const raw = token();
-    await db.insert('sessions', { token: hash(raw), user_id: -advertiser.id, expires: new Date(Date.now() + 7 * 86400000).toISOString() });
+    await db.insert('sessions', { token: hash(raw), user_id: -advertiser.id });
     sessionCookie(res, raw);
     res.json({ role: 'advertiser' });
   });
   app.post('/api/advertiser/register', rateLimit, async (req, res) => {
-    const { business_name, email, phone, adv_key } = req.body;
-    if (!text(business_name, 100) || !text(email, 100) || !/^\d{10}$/.test(phone || '') || !text(adv_key, 100)) return res.status(400).json({ error: 'Please fill all fields correctly.' });
-    if (await db.findOne('advertisers', { email })) return res.status(409).json({ error: 'This email is already registered.' });
-    const keyFound = await db.findOne('registration_keys', { key_hash: hash(adv_key.trim()), kind: 'advertiser' });
-    if (!keyFound) return res.status(400).json({ error: 'Invalid advertiser key. Please contact admin.' });
-    await db.insert('advertisers', { email: email.trim(), business_name: business_name.trim(), phone, password: keyFound.password, adv_key: adv_key.trim(), created_at: now(), status: 'pending', points_balance: 0 });
-    res.json({ ok: true, message: 'Registration successful. Please login with your credentials.' });
+    const { business_name, email, phone, adv_key, password } = req.body;
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!text(business_name, 100) || !text(normalizedEmail, 100) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || !/^\d{10}$/.test(phone || '') || !text(adv_key, 100) || !strongWorkerPassword(password)) return res.status(400).json({ error: 'Enter a valid business name, email, 10-digit phone, advertiser key, and strong password.' });
+    if (await db.findOne('advertisers', { email: normalizedEmail })) return res.status(409).json({ error: 'This email is already registered.' });
+    const registered = await db.transaction(async tx => {
+      const keyFound = await tx.findOne('registration_keys', { key_hash: hash(adv_key.trim()), kind: 'advertiser', used_at: { $exists: false } });
+      if (!keyFound) return false;
+      const created = now();
+      const advertiser = await tx.insert('advertisers', {
+        email: normalizedEmail, business_name: business_name.trim(), phone,
+        password: passwordHash(password), created_at: created, status: 'verified', points_balance: 0
+      });
+      await tx.updateOne('registration_keys', { id: keyFound.id }, { $set: { used_at: created, advertiser_id: advertiser.id } });
+      return true;
+    });
+    if (!registered) return res.status(400).json({ error: 'The advertiser key is invalid or has already been used.' });
+    res.json({ ok: true, message: 'Advertiser account created. You can now log in.' });
   });
   app.post('/api/password', auth, async (req, res) => {
     const { current, password } = req.body;
@@ -214,13 +233,20 @@ async function createApp(options = {}) {
       return res.status(400).json({ error: `Enter the correct current password and ${requirement}` });
     }
     await db.transaction(async tx => {
-      await tx.updateOne('users', { id: req.user.id }, { $set: { password: passwordHash(password), must_change_password: false } });
+      if (req.user.role === 'advertiser') {
+        await tx.updateOne('advertisers', { id: req.user.advertiser_id }, { $set: { password: passwordHash(password) } });
+      } else {
+        await tx.updateOne('users', { id: req.user.id }, { $set: { password: passwordHash(password), must_change_password: false } });
+      }
       await tx.deleteMany('sessions', { user_id: req.user.id });
     });
     res.clearCookie('session', { path: '/' });
     res.json({ ok: true });
   });
   app.get('/api/me', auth, (req, res) => {
+    if (req.user.role === 'advertiser') {
+      return res.json({ id: req.user.advertiser_id, role: 'advertiser', name: req.user.business_name, email: req.user.email });
+    }
     const { id, mobile, name, role, plan, balance, referral_code, last_activity, notice, must_change_password } = req.user;
     res.json({ id, mobile, name, role, plan, balance, referral_code, last_activity, notice, must_change_password: Boolean(must_change_password), expired: role === 'worker' && expired(req.user) });
   });
@@ -234,6 +260,8 @@ async function createApp(options = {}) {
     const referrals = await db.find('users', { referred_by: user.id }, { sort: byIdDesc });
     const webinars = await db.find('webinars', {}, { sort: { starts_at: -1 } });
     const webinarRequests = await db.find('webinar_requests', { user_id: user.id });
+    const campaigns = (await db.find('advertiser_campaigns', { status: 'active', ends_at: { $gt: now() } }, { sort: { started_at: -1 } }))
+      .map(({ id, business_name, headline, message, link, started_at, ends_at }) => ({ id, business_name, headline, message, link, started_at, ends_at }));
     const requestByWebinar = new Map(webinarRequests.map(request => [request.webinar_id, request]));
     res.json({
       tasks: tasks.map(task => {
@@ -242,12 +270,43 @@ async function createApp(options = {}) {
       }),
       ledger: ledger.map(item => ({ kind: item.kind, amount: item.amount / 100, note: item.note, created_at: item.created_at })),
       withdrawals: withdrawals.map(({ id, amount, method, status, note, created_at }) => ({ id, amount, method, status, note, created_at })),
-      referrals: referrals.map(({ name, created_at }) => ({ name, created_at })),
+      referrals: referrals.map(({ name, created_at, last_ad_viewed_date }) => ({
+        name, created_at, active: last_ad_viewed_date === today()
+      })),
+      campaigns,
       webinars: webinars.map(webinar => {
         const request = requestByWebinar.get(webinar.id);
         return { id: webinar.id, title: webinar.title, starts_at: webinar.starts_at, link: request?.status === 'approved' ? webinar.link : null, status: request?.status ?? null };
       })
     });
+  });
+  app.post('/api/ads/:id/view', auth, worker, async (req, res) => {
+    const campaign = await db.findOne('advertiser_campaigns', { id: Number(req.params.id), status: 'active', ends_at: { $gt: now() } });
+    if (!campaign) return res.status(404).json({ error: 'This ad is no longer active.' });
+    await db.updateOne('users', { id: req.user.id, role: 'worker' }, { $set: { last_ad_viewed_date: today() } });
+    res.json({ ok: true });
+  });
+  app.get('/api/advertiser/campaigns', auth, async (req, res) => {
+    if (req.user.role !== 'advertiser') return res.status(403).json({ error: 'Advertiser access only.' });
+    const campaigns = await db.find('advertiser_campaigns', { advertiser_id: req.user.advertiser_id }, { sort: byIdDesc });
+    res.json({ campaigns: campaigns.map(campaign => ({
+      id: campaign.id, headline: campaign.headline, message: campaign.message, link: campaign.link,
+      price: campaign.price, status: campaign.status, created_at: campaign.created_at,
+      started_at: campaign.started_at || null, ends_at: campaign.ends_at || null
+    })) });
+  });
+  app.post('/api/advertiser/campaigns', auth, async (req, res) => {
+    if (req.user.role !== 'advertiser') return res.status(403).json({ error: 'Advertiser access only.' });
+    const { headline, message, link } = req.body;
+    let url;
+    try { url = new URL(link); } catch { return res.status(400).json({ error: 'Enter a valid HTTPS destination link.' }); }
+    if (!text(headline, 100) || !text(message, 500) || url.protocol !== 'https:' || url.href.length > 2048) return res.status(400).json({ error: 'Enter an ad headline, message, and HTTPS destination link.' });
+    const campaign = await db.insert('advertiser_campaigns', {
+      advertiser_id: req.user.advertiser_id, business_name: req.user.business_name,
+      headline: headline.trim(), message: message.trim(), link: url.href,
+      price: 199, status: 'pending', created_at: now()
+    });
+    res.json({ ok: true, campaign_id: campaign.id, message: 'Ad request created. Contact us on WhatsApp to pay ₹199; it runs for 24 hours after payment confirmation.' });
   });
   app.post('/api/renew', auth, worker, async (req, res) => {
     if (!expired(req.user)) return res.status(400).json({ error: 'Your account is already active.' });
@@ -310,6 +369,8 @@ async function createApp(options = {}) {
     const webinars = await db.find('webinars', {}, { sort: byIdDesc });
     const webinarRequests = await db.find('webinar_requests', {}, { sort: byIdDesc, limit: 300 });
     const keys = await db.find('registration_keys', {}, { sort: byIdDesc });
+    const advertisers = await db.find('advertisers', {}, { sort: byIdDesc });
+    const campaigns = await db.find('advertiser_campaigns', {}, { sort: byIdDesc });
     const ledger = await db.find('ledger', {}, { sort: byIdDesc, limit: 300 });
     const allUsers = await db.find('users');
     const usersById = new Map(allUsers.map(user => [user.id, user]));
@@ -354,19 +415,31 @@ async function createApp(options = {}) {
     }).filter(Boolean);
     const keysWithRefs = keys.map(key => {
       const user = usersById.get(key.user_id);
-      return { id: key.id, key: key.key_text, kind: key.kind, plan: key.plan, created_at: key.created_at, used_at: key.used_at || null, name: user?.name || null, mobile: user?.mobile || null };
+      const advertiser = advertisers.find(item => item.id === key.advertiser_id);
+      return {
+        id: key.id, key: key.key_text, kind: key.kind, plan: key.plan, created_at: key.created_at,
+        used_at: key.used_at || null, name: user?.name || advertiser?.business_name || null,
+        mobile: user?.mobile || advertiser?.email || null
+      };
     });
     const ledgerWithRefs = ledger.map(entry => ({ ...entry, mobile: usersById.get(entry.user_id)?.mobile || null, amount: entry.amount / 100 }));
     res.json({
       users: userRows, summary: sums, reviews: reviewCounts, pendingWithdrawals: await db.count('withdrawals', { status: 'pending' }),
       keys: keysWithRefs, tasks: sortedByDate(allTasks, 'date').slice(0, 200),
       submissions: submissionsWithRefs.filter(Boolean), withdrawals: withdrawalsWithRefs, webinars,
-      webinarRequests: requestsWithRefs, ledger: ledgerWithRefs
+      webinarRequests: requestsWithRefs, ledger: ledgerWithRefs,
+      advertisers: advertisers.map(({ id, business_name, email, phone, status, created_at }) => ({ id, business_name, email, phone, status, created_at })),
+      campaigns: campaigns.map(campaign => ({
+        id: campaign.id, advertiser_id: campaign.advertiser_id, business_name: campaign.business_name,
+        headline: campaign.headline, message: campaign.message, link: campaign.link, price: campaign.price,
+        status: campaign.status, created_at: campaign.created_at, started_at: campaign.started_at || null,
+        ends_at: campaign.ends_at || null
+      }))
     });
   });
   app.post('/api/admin/keys', auth, admin, async (req, res) => {
     const { kind } = req.body;
-    const count = kind === 'registration' ? Number(req.body.count ?? 1) : 1;
+    const count = ['registration', 'advertiser'].includes(kind) ? Number(req.body.count ?? 1) : 1;
     if (!Number.isInteger(count) || count < 1 || count > 100) return res.status(400).json({ error: 'Choose a key count between 1 and 100.' });
     let plan = planFor(req.body.plan);
     let user = null;
@@ -374,17 +447,38 @@ async function createApp(options = {}) {
       user = await db.findOne('users', { mobile: req.body.mobile, role: 'worker' });
       if (!user || !expired(user)) return res.status(400).json({ error: 'Enter the mobile number of a valid inactive worker.' });
       plan = planFor(user.plan);
-    } else if (kind !== 'registration') return res.status(400).json({ error: 'Invalid key type.' });
-    if (!plan) return res.status(400).json({ error: 'Choose a valid plan.' });
+    } else if (!['registration', 'advertiser'].includes(kind)) return res.status(400).json({ error: 'Invalid key type.' });
+    if (kind !== 'advertiser' && !plan) return res.status(400).json({ error: 'Choose a valid plan.' });
     const keys = [];
     await db.transaction(async tx => {
       for (let index = 0; index < count; index++) {
         const key = token();
-        await tx.insert('registration_keys', { key_hash: hash(key), kind, plan: plan.price, user_id: user?.id ?? null, password: null, key_text: key, created_at: now() });
+        await tx.insert('registration_keys', { key_hash: hash(key), kind, plan: plan?.price ?? null, user_id: user?.id ?? null, password: null, key_text: key, created_at: now() });
         keys.push({ key });
       }
     });
-    res.json({ key: keys.length === 1 ? keys[0].key : undefined, keys, count: keys.length, amount: kind === 'renewal' ? plan.price * 30 / 100 : plan.price });
+    res.json({ key: keys.length === 1 ? keys[0].key : undefined, keys, count: keys.length, amount: kind === 'renewal' ? plan.price * 30 / 100 : kind === 'advertiser' ? 0 : plan.price });
+  });
+  app.post('/api/admin/advertisers/:id/status', auth, admin, async (req, res) => {
+    const { status } = req.body;
+    if (!['verified', 'blocked'].includes(status)) return res.status(400).json({ error: 'Choose a valid advertiser status.' });
+    const result = await db.updateOne('advertisers', { id: Number(req.params.id) }, { $set: { status } });
+    if (!result.matchedCount) return res.status(404).json({ error: 'Advertiser not found.' });
+    if (status === 'blocked') await db.deleteMany('sessions', { user_id: -Number(req.params.id) });
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/campaigns/:id/status', auth, admin, async (req, res) => {
+    const { status } = req.body;
+    if (!['active', 'rejected'].includes(status)) return res.status(400).json({ error: 'Choose a valid campaign decision.' });
+    const campaign = await db.findOne('advertiser_campaigns', { id: Number(req.params.id), status: 'pending' });
+    if (!campaign) return res.status(404).json({ error: 'Pending ad request not found.' });
+    const timestamp = now();
+    const changes = status === 'active'
+      ? { status, started_at: timestamp, ends_at: new Date(Date.now() + 86400000).toISOString() }
+      : { status, reviewed_at: timestamp };
+    const result = await db.updateOne('advertiser_campaigns', { id: campaign.id, status: 'pending' }, { $set: changes });
+    if (!result.matchedCount) return res.status(409).json({ error: 'This ad request was already reviewed.' });
+    res.json({ ok: true });
   });
   app.post('/api/admin/tasks', auth, admin, async (req, res) => {
     const { date, title, instructions, screenshot } = req.body;
@@ -578,7 +672,7 @@ async function createApp(options = {}) {
   app.get('/admin', async (req, res) => {
     const cookie = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith('session='));
     const session = cookie && cookie.slice(8);
-    const record = session && await db.findOne('sessions', { token: hash(session), expires: { $gt: now() } });
+    const record = session && await db.findOne('sessions', { token: hash(session), $or: [{ expires: { $exists: false } }, { expires: { $gt: now() } }] });
     const user = record && await db.findOne('users', { id: record.user_id });
     const page = user?.role === 'admin' ? 'index.html' : 'admin.html';
     res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'public', page));

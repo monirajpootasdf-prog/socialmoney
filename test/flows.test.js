@@ -38,7 +38,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
     if (body && !(body instanceof FormData)) { headers['content-type'] = 'application/json'; body = JSON.stringify(body); }
     const response = await fetch(base + url, { method, headers, body });
     const result = await response.json();
-    return { status: response.status, result, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+    return { status: response.status, result, cookie: response.headers.get('set-cookie')?.split(';')[0], setCookie: response.headers.get('set-cookie') };
   }
   const post = (url, body, cookie) => request(url, { method: 'POST', body, cookie });
   assert.equal((await request('/api/config')).result.whatsapp, '916269065434');
@@ -52,6 +52,13 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const adminLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' });
   const admin = adminLogin.cookie;
   assert.ok(admin);
+  assert.match(adminLogin.setCookie, /Max-Age=315360000/i);
+  assert.equal((await db.findOne('sessions', { user_id: 1 })).expires, undefined);
+  await db.updateOne('sessions', { user_id: 1 }, { $set: { expires: new Date(Date.now() + 86400000).toISOString() } });
+  const refreshedSession = await request('/api/me', { cookie: admin });
+  assert.equal(refreshedSession.status, 200);
+  assert.match(refreshedSession.setCookie, /Max-Age=315360000/i);
+  assert.ok(Date.parse((await db.findOne('sessions', { user_id: 1 })).expires) > Date.now() + 9 * 365 * 86400000);
   assert.equal(adminLogin.result.role, 'admin');
   const adminDashboardPage = await fetch(base + '/admin', { headers: { cookie: admin } });
   assert.match(await adminDashboardPage.text(), /id="dashboard"/);
@@ -85,7 +92,38 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(referrerMe.result.balance, 100);
   const second = (await post('/api/login', { mobile: '9222222222', password: secondPassword })).cookie;
   const secondMe = (await request('/api/me', { cookie: second })).result;
+  const referralRows = (await request('/api/worker', { cookie: first })).result.referrals;
+  assert.equal(referralRows[0].name, 'Second');
+  assert.equal(referralRows[0].created_at !== undefined, true);
+  assert.equal(referralRows[0].active, false);
+  const advertiserKey = (await post('/api/admin/keys', { kind: 'advertiser' }, admin)).result.key;
+  assert.ok(advertiserKey);
+  assert.equal((await post('/api/advertiser/register', {
+    business_name: 'Example Business', email: 'ads@example.com', phone: '9333333333',
+    adv_key: advertiserKey, password: 'AdvertiserPass123!'
+  })).status, 200);
+  assert.equal((await post('/api/advertiser/register', {
+    business_name: 'Another Business', email: 'other@example.com', phone: '9444444444',
+    adv_key: advertiserKey, password: 'AdvertiserPass123!'
+  })).status, 400);
+  const advertiserLogin = await post('/api/advertiser/login', { email: 'ads@example.com', password: 'AdvertiserPass123!' });
+  assert.equal(advertiserLogin.status, 200);
+  const advertiser = advertiserLogin.cookie;
+  assert.equal((await request('/api/me', { cookie: advertiser })).result.role, 'advertiser');
+  const invalidCampaign = await post('/api/advertiser/campaigns', { headline: 'Offer', message: 'Details', link: 'javascript:alert(1)' }, advertiser);
+  assert.equal(invalidCampaign.status, 400);
+  const adRequest = await post('/api/advertiser/campaigns', { headline: 'Example offer', message: 'A short offer for customers.', link: 'https://example.com/offer' }, advertiser);
+  assert.equal(adRequest.status, 200);
+  const pendingCampaign = (await request('/api/admin', { cookie: admin })).result.campaigns[0];
+  assert.equal(pendingCampaign.price, 199);
+  assert.equal(pendingCampaign.status, 'pending');
+  assert.equal((await post(`/api/admin/campaigns/${pendingCampaign.id}/status`, { status: 'active' }, admin)).status, 200);
+  const availableAd = (await request('/api/worker', { cookie: second })).result.campaigns[0];
+  assert.equal(availableAd.headline, 'Example offer');
+  assert.equal((await post(`/api/ads/${availableAd.id}/view`, {}, second)).status, 200);
+  assert.equal((await request('/api/worker', { cookie: first })).result.referrals[0].active, true);
   const keyHistory = (await request('/api/admin', { cookie: admin })).result.keys;
+  assert.equal(keyHistory.find(item => item.kind === 'advertiser').used_at !== null, true);
   const redeemedKey = keyHistory.find(item => item.key === key1.key);
   assert.equal(redeemedKey.used_at !== null, true);
   assert.equal(redeemedKey.mobile, '9111111111');
@@ -191,4 +229,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/password', { current: 'a-secure-admin-password', password: 'another-secure-admin-pass' }, admin)).status, 200);
   assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
   assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'another-secure-admin-pass' })).status, 200);
+  const logoutLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'another-secure-admin-pass' });
+  assert.equal((await post('/api/logout', {}, logoutLogin.cookie)).status, 200);
+  assert.equal((await request('/api/me', { cookie: logoutLogin.cookie })).status, 401);
 });

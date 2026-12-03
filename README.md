@@ -28,6 +28,9 @@ Run tests with `npm.cmd test`.
 6. When a new worker uses a referral code, the referrer receives 5% of the plan fee, rounded to the nearest rupee, once.
 7. Workers can request withdrawals of ₹1,000 or more with UPI or bank details, including while inactive. The amount is reserved from the balance when requested and returned if declined. The plan's 5/4/3/2/1-day period is a manual payment target, not an automatic payment or guarantee.
 8. The admin creates webinars. A worker pays ₹99 via WhatsApp and requests confirmation; the link appears only after admin approval.
+9. The admin can issue one-time advertiser keys. Advertisers register with a key and their own password, then submit an ad (headline, message, and HTTPS link). After the admin confirms the ₹199 payment, the ad is shown on worker dashboards for 24 hours. A referral is marked active for the India calendar day when they view an active ad; their joining date is shown alongside the status.
+
+Worker, admin, and advertiser sessions use persistent cookies and remain signed in until manually logged out. Password changes, account blocking, and account deletion revoke affected sessions.
 
 Dashboard income includes registrations, renewals, and approved webinar payments. Paid withdrawals are shown separately from task rewards credited to workers; the admin dashboard displays today's approved task rewards. These records rely on manual confirmation and are not verified by a bank or payment gateway. Recent task, submission, request, and transaction lists are limited; dashboard totals are calculated from the full ledger.
 
