@@ -8,6 +8,29 @@ const names = [
   'advertiser_campaigns', 'advertiser_transactions'
 ];
 
+function normalizeMongoUri(value) {
+  const uri = String(value).trim().replace(/^(['"])(.*)\1$/, '$2');
+  const scheme = uri.match(/^mongodb(?:\+srv)?:\/\//i);
+  if (!scheme) throw new Error('MONGODB_URI must start with mongodb:// or mongodb+srv://.');
+  const remainder = uri.slice(scheme[0].length);
+  const separator = remainder.lastIndexOf('@');
+  if (separator < 1) throw new Error('MONGODB_URI must include database username, password, and host.');
+  const credentials = remainder.slice(0, separator);
+  const hostAndPath = remainder.slice(separator + 1);
+  const colon = credentials.indexOf(':');
+  if (colon < 1 || !hostAndPath) throw new Error('MONGODB_URI must include database username, password, and host.');
+  const encodeCredential = credential => {
+    try {
+      return encodeURIComponent(decodeURIComponent(credential));
+    } catch {
+      return encodeURIComponent(credential);
+    }
+  };
+  const username = encodeCredential(credentials.slice(0, colon));
+  const password = encodeCredential(credentials.slice(colon + 1));
+  return `${scheme[0].toLowerCase()}${username}:${password}@${hostAndPath}`;
+}
+
 function createMemoryStore() {
   let state = Object.fromEntries(names.map(name => [name, []]));
   let counters = Object.fromEntries(names.map(name => [name, 0]));
@@ -97,7 +120,7 @@ function createMemoryStore() {
 
 async function createMongoStore(uri, databaseName = 'worknest') {
   if (!uri) throw new Error('MONGODB_URI is required.');
-  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+  const client = new MongoClient(normalizeMongoUri(uri), { serverSelectionTimeoutMS: 10000 });
   await client.connect();
   const database = client.db(databaseName);
   try {
@@ -187,4 +210,4 @@ async function createMongoStore(uri, databaseName = 'worknest') {
   return view(null);
 }
 
-module.exports = { createMemoryStore, createMongoStore };
+module.exports = { createMemoryStore, createMongoStore, normalizeMongoUri };

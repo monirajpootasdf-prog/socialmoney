@@ -5,8 +5,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createMemoryStore } = require('../database');
+const { createMemoryStore, normalizeMongoUri } = require('../database');
 const { createApp } = require('../server');
+
+test('normalizes quoted MongoDB URIs and special characters in credentials', () => {
+  assert.equal(
+    normalizeMongoUri(' "mongodb+srv://app:pass@word%more@cluster.example.net/worknest?retryWrites=true" '),
+    'mongodb+srv://app:pass%40word%25more@cluster.example.net/worknest?retryWrites=true'
+  );
+  assert.equal(
+    normalizeMongoUri('mongodb+srv://app:pass%40word@cluster.example.net/worknest'),
+    'mongodb+srv://app:pass%40word@cluster.example.net/worknest'
+  );
+});
 
 test('requires an Atlas connection string instead of falling back to local storage', async () => {
   const { createMongoStore } = require('../database');
