@@ -38,16 +38,23 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
     if (body && !(body instanceof FormData)) { headers['content-type'] = 'application/json'; body = JSON.stringify(body); }
     const response = await fetch(base + url, { method, headers, body });
     const result = await response.json();
-    return { status: response.status, result, cookie: response.headers.get('set-cookie')?.split(';')[0], setCookie: response.headers.get('set-cookie') };
+    return {
+      status: response.status, result, cookie: response.headers.get('set-cookie')?.split(';')[0],
+      setCookie: response.headers.get('set-cookie'), cacheControl: response.headers.get('cache-control')
+    };
   }
   const post = (url, body, cookie) => request(url, { method: 'POST', body, cookie });
-  assert.equal((await request('/api/config')).result.whatsapp, '916269065434');
+  const configResponse = await request('/api/config');
+  assert.equal(configResponse.result.whatsapp, '916269065434');
+  assert.equal(configResponse.cacheControl, 'no-store');
   const adminPage = await fetch(base + '/admin');
   assert.equal(adminPage.status, 200);
   assert.match(await adminPage.text(), /Admin Login/);
   const homePage = await fetch(base + '/');
   assert.equal(homePage.status, 200);
-  assert.doesNotMatch(await homePage.text(), /Admin Login|href="\/admin"/);
+  const homeHtml = await homePage.text();
+  assert.match(homeHtml, /class="app-loading"/);
+  assert.doesNotMatch(homeHtml, /Admin Login|href="\/admin"/);
   assert.equal((await post('/api/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
   const adminLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' });
   const admin = adminLogin.cookie;

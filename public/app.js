@@ -16,7 +16,7 @@ function toast(message) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 4500);
 }
 async function api(url, method = 'GET', body) {
-  const options = { method };
+  const options = { method, cache: 'no-store', credentials: 'same-origin' };
   if (body instanceof FormData) options.body = body;
   else if (body !== undefined) { options.headers = { 'Content-Type': 'application/json' }; options.body = JSON.stringify(body); }
   const response = await fetch(url, options);
@@ -112,8 +112,8 @@ function renderDashboard() {
   const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['keys','Registration keys'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['wallet','Wallet'],['webinars','Webinars'],['account','Account']];
   $('#dashboard').innerHTML = `<div class="dash-head"><div><div class="eyebrow">${isAdmin ? 'ADMIN WORKSPACE' : isAdvertiser ? 'ADVERTISER WORKSPACE' : 'WORKER WORKSPACE'}</div><h1>Hello, ${esc(me.name)} 👋</h1><p>${isAdmin ? 'Monitor your team and activity.' : isAdvertiser ? 'Create and track your ads.' : 'Your work and progress for today.'}</p></div><div class="dash-actions"><button class="button light" data-action="refresh">Refresh ↻</button><button class="button light" data-action="logout">Log out</button></div></div>${mustChangePassword ? '<p class="fineprint">Your password was reset by an admin. Change it to continue.</p>' : ''}<nav class="dash-nav">${tabs.map(([id,label]) => `<button data-tab="${id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>${isAdmin ? adminView() : isAdvertiser ? (tab === 'account' ? formsAccount() : advertiserView()) : workerView()}`;
 }
-async function loadDashboard() {
-  me = await api('/api/me');
+async function loadDashboard(profile) {
+  me = profile || await api('/api/me');
   $('#site-header').classList.add('authenticated');
   if (me.role === 'worker' && me.must_change_password) {
     tab = 'account';
@@ -261,11 +261,29 @@ document.addEventListener('submit', async event => {
   } finally { if (submit) submit.disabled = false; }
 });
 async function init() {
+  const message = $('#app-loading-message');
+  const retry = $('#retry-app');
+  retry.hidden = true;
+  message.textContent = 'Checking your session…';
   try {
-    config = await api('/api/config');
+    const [configResult, profileResult] = await Promise.allSettled([api('/api/config'), api('/api/me')]);
+    if (configResult.status === 'rejected') throw configResult.reason;
+    config = configResult.value;
     renderPlans();
-    try { await loadDashboard(); } catch (error) { if (error.message !== 'Please log in.') throw error; }
-  } catch (error) { toast(error.message); }
+    if (profileResult.status === 'rejected') {
+      if (profileResult.reason.message !== 'Please log in.') throw profileResult.reason;
+      $('#landing').classList.remove('hidden');
+      $('#dashboard').classList.add('hidden');
+      $('#site-header').classList.remove('authenticated');
+    } else {
+      await loadDashboard(profileResult.value);
+    }
+    document.body.classList.remove('app-loading');
+  } catch (error) {
+    message.textContent = 'Your workspace could not be loaded. Check your connection and try again.';
+    retry.hidden = false;
+    toast(error.message);
+  }
 }
 
 // Floating Buttons Functionality
@@ -325,5 +343,6 @@ function setupAutoScroll() {
   }, 100);
 }
 
+$('#retry-app').addEventListener('click', init);
 init();
 setupFloatingButtons();

@@ -74,6 +74,12 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 .submission-preview-link{display:block;width:150px}
 .submission-preview{display:block;width:100%;max-height:120px;object-fit:contain;border:1px solid var(--border);border-radius:8px;background:var(--light)}
 #site-header.authenticated nav{display:none}
+body.app-loading #site-header nav,body.app-loading #app{display:none}
+#app-loading{display:none}
+#retry-app[hidden]{display:none!important}
+body.app-loading #app-loading{min-height:calc(100vh - 70px);display:grid;place-content:center;justify-items:center;gap:16px;color:var(--text-light);font-weight:600;text-align:center;padding:24px}
+body.app-loading #app-loading-message::before{content:'';display:block;width:28px;height:28px;margin:0 auto 12px;border:3px solid var(--border);border-top-color:var(--primary-green);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 10px;background:#f3f4f6;color:#4b5563;font-size:12px;font-weight:700;white-space:nowrap}
 .badge.approved,.badge.verified{background:#dcfce7;color:#166534}
 .badge.pending{background:#fef3c7;color:#92400e}
@@ -81,4 +87,4 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 .campaign-card{border:1px solid var(--border);border-radius:12px;padding:20px;margin-top:16px;background:#f8fafc;overflow-wrap:anywhere}
 .campaign-card h3{margin:8px 0}
 .campaign-card p{color:var(--text-light);white-space:pre-wrap}
-@media(max-width:700px){.topbar{height:auto;min-height:60px;padding:8px 14px;gap:8px}.brand{min-width:0;gap:7px;font-size:14px}.brand-icon{flex:0 0 32px;width:32px;height:32px}.topbar nav{max-width:60%;gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}.topbar nav button{padding:7px 9px;font-size:11px;line-height:1.2;white-space:normal}.hero-actions .button{width:100%;flex:1 1 100%}.hero h1{font-size:clamp(30px,8vw,36px);letter-spacing:-1px}.panel{padding:18px 14px}.table-wrap{max-width:100%}}
+@media(max-width:700px){body.app-loading #app-loading{min-height:calc(100vh - 60px)}.topbar{height:auto;min-height:60px;padding:8px 14px;gap:8px}.brand{min-width:0;gap:7px;font-size:14px}.brand-icon{flex:0 0 32px;width:32px;height:32px}.topbar nav{max-width:60%;gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}.topbar nav button{padding:7px 9px;font-size:11px;line-height:1.2;white-space:normal}.hero-actions .button{width:100%;flex:1 1 100%}.hero h1{font-size:clamp(30px,8vw,36px);letter-spacing:-1px}.panel{padding:18px 14px}.table-wrap{max-width:100%}}
