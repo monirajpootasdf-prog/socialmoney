@@ -71,6 +71,7 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 .dash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
 .brand-logo{display:block;width:200px;max-width:100%;max-height:62px;height:auto;object-fit:contain}
 .footer .brand-logo{width:180px}
+@media(max-width:1100px) and (min-width:701px){.topbar nav{gap:16px}.topbar nav a,.topbar nav button{white-space:nowrap}.topbar nav button{padding-left:16px;padding-right:16px}}
 .dash-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .dash-actions .button{min-width:112px;min-height:54px;border-radius:12px}
 .dash-actions .refresh-button{background:linear-gradient(135deg,#3b82f6,#2563eb);color:#fff;box-shadow:0 4px 14px rgba(37,99,235,.25)}
