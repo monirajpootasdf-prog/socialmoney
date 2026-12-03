@@ -69,6 +69,8 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 @media(max-width:700px){.admin-login-page{min-height:calc(100vh - 60px)}.admin-login-card{padding:28px 22px}}
 
 .dash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
+.brand-logo{display:block;width:200px;max-width:100%;max-height:62px;height:auto;object-fit:contain}
+.footer .brand-logo{width:180px}
 .dash-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
 .dash-actions .button{min-width:112px;min-height:54px;border-radius:12px}
 .dash-actions .refresh-button{background:linear-gradient(135deg,#3b82f6,#2563eb);color:#fff;box-shadow:0 4px 14px rgba(37,99,235,.25)}
@@ -93,4 +95,4 @@ body.app-loading #app-loading-message::before{content:'';display:block;width:28p
 .campaign-card{border:1px solid var(--border);border-radius:12px;padding:20px;margin-top:16px;background:#f8fafc;overflow-wrap:anywhere}
 .campaign-card h3{margin:8px 0}
 .campaign-card p{color:var(--text-light);white-space:pre-wrap}
-@media(max-width:700px){body.app-loading #app-loading{min-height:calc(100vh - 60px)}.topbar{height:auto;min-height:60px;padding:8px 14px;gap:8px}.brand{min-width:0;gap:7px;font-size:14px}.brand-icon{flex:0 0 32px;width:32px;height:32px}.topbar nav{max-width:60%;gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}.topbar nav button{padding:7px 9px;font-size:11px;line-height:1.2;white-space:normal}.hero-actions .button{width:100%;flex:1 1 100%}.hero h1{font-size:clamp(30px,8vw,36px);letter-spacing:-1px}.panel{padding:18px 14px}.table-wrap{max-width:100%}}
+@media(max-width:700px){body.app-loading #app-loading{min-height:calc(100vh - 60px)}.topbar{height:auto;min-height:60px;padding:8px 14px;gap:8px}.brand{min-width:0;gap:7px;font-size:14px}.brand-logo{width:clamp(105px,36vw,150px);max-height:none}.brand-icon{flex:0 0 32px;width:32px;height:32px}.topbar nav{max-width:60%;gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}.topbar nav button{padding:7px 9px;font-size:11px;line-height:1.2;white-space:normal}.hero-actions .button{width:100%;flex:1 1 100%}.hero h1{font-size:clamp(30px,8vw,36px);letter-spacing:-1px}.panel{padding:18px 14px}.table-wrap{max-width:100%}}
