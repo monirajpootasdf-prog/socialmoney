@@ -34,7 +34,11 @@ function contact(label, message, cls = 'button light') {
 function openAuth(mode) {
   const register = mode === 'register';
   $('#login-form').classList.toggle('hidden', register);
+  $('#forgot-password-button').classList.toggle('hidden', register);
   $('#register-form').classList.toggle('hidden', !register);
+  $('#password-reset-request-form').classList.add('hidden');
+  $('#back-to-login').classList.add('hidden');
+  $('#password-reset-request-result').textContent = '';
   $('#login-tab').classList.toggle('selected', !register);
   $('#register-tab').classList.toggle('selected', register);
   $('#auth-title').textContent = register ? 'Create Your ID' : 'Welcome Back';
@@ -91,7 +95,10 @@ function adminView() {
   if (tab === 'tasks') return `<div class="columns"><div class="panel"><h3>Create daily tasks</h3><p class="fineprint">Task count and total reward for each plan cannot exceed its daily limits. The ₹999 plan pays ₹10 per task. Keep the sum of task rewards within the plan's daily earnings limit. Tasks with no submissions can be deleted and corrected.</p><form class="form form-grid" data-form="create-task"><label>Plan<select name="plan">${planOptions()}</select></label><label>Date (India)<input type="date" name="date" value="${esc(new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date()))}" required></label><label class="wide">Title<input name="title" maxlength="120" required></label><label class="wide">Instructions<textarea name="instructions" maxlength="2000" required></textarea></label><label class="wide">Task link (optional, HTTPS)<input type="url" name="link" maxlength="2048" placeholder="https://..."></label><label>Task rate (₹)<input type="number" name="reward" min="1" step="1" required></label><label>Screenshot<select name="screenshot"><option value="false">Optional</option><option value="true">Required</option></select></label><button class="button primary wide">Create task</button></form></div><div class="panel"><h3>Created tasks</h3>${table(['Date','Plan','Task','Link','Rate',''], data.tasks.map(t => [esc(t.date), esc(money(t.plan)), esc(t.title), t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '—', esc(money(t.reward)), `<button class="button light" data-action="delete-task" data-id="${t.id}">Delete</button>`]))}</div></div>`;
   if (tab === 'reviews') return `<div class="panel"><h3>Task review</h3>${table(['Worker','Task','Amount','Screenshot','Status','Action'], data.submissions.map(s => [esc(`${s.name} · ${s.mobile}`), `${esc(s.title)}<br><span class="list-meta">${esc(s.date)}</span>`, esc(money(s.reward)), s.has_screenshot ? `<a class="submission-preview-link" href="/api/admin/submissions/${s.id}/screenshot" target="_blank" rel="noopener noreferrer"><img class="submission-preview" src="/api/admin/submissions/${s.id}/screenshot" alt="Screenshot from ${esc(s.name)}" loading="lazy"></a>` : '—', badge(s.status), s.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="review" data-status="approved" data-id="${s.id}">Approve</button><button class="button light" data-action="review" data-status="rejected" data-id="${s.id}">Reject</button></div>` : esc(s.note)]))}</div>`;
   if (tab === 'withdrawals') return `<div class="panel"><h3>Withdrawal requests</h3><p class="fineprint">Select “Mark paid” only after the payment has actually been sent. The target payment time is based on the plan and request date.</p>${table(['Worker','Request','Details','Status','Action'], data.withdrawals.map(w => [esc(`${w.name} · ${w.mobile}`), `${esc(money(w.amount))}<br>${esc(date(w.created_at))}<br><span class="list-meta">Target: ${esc(config.plans.find(p => p.price === w.plan).days)} days</span>`, `${esc(w.method)}<br>${esc(w.details)}`, badge(w.status), w.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="withdraw-review" data-status="paid" data-id="${w.id}">Mark paid</button><button class="button light" data-action="withdraw-review" data-status="rejected" data-id="${w.id}">Reject</button></div>` : esc(w.note)]))}</div>`;
-  if (tab === 'workers') return `<div id="password-reset-result"></div><div class="panel"><h3>Workers and notices</h3><p class="fineprint">Save an empty message to remove the popup notice.</p>${table(['Name / mobile','Plan','Balance','Submitted today','Notice'], data.users.map(u => [esc(`${u.name} · ${u.mobile}`), `${esc(money(u.plan))} ${u.expired ? badge('expired') : ''}`, esc(money(u.balance)), esc(u.submitted_today), `<form class="inline" data-form="notice" data-id="${u.id}"><input name="notice" maxlength="500" value="${esc(u.notice)}" placeholder="Notice"><button class="button light">Save</button><button type="button" class="button light" data-action="reset-user-password" data-id="${u.id}">Reset password</button></form>`]))}</div>`;
+  if (tab === 'workers') {
+    const resetRequests = data.passwordResetRequests.filter(request => request.status === 'pending');
+    return `<div id="password-reset-result"></div><div class="panel"><div class="item-head"><div><h3>Password reset requests</h3><p class="fineprint">Verify the registered mobile before sending a one-time temporary password. Passwords are never saved in this Excel-friendly CSV.</p></div><a class="button light" href="/api/admin/password-reset-requests.csv">Download CSV for Excel</a></div>${table(['Requested','Customer','Status','Action'], resetRequests.map(request => [esc(date(request.created_at)), esc(`${request.name} · ${request.mobile}`), badge(request.status), `<button class="button primary" data-action="reset-user-password" data-id="${request.user_id}" data-reset-request-user="${request.user_id}">Reset password</button>`]))}</div><div class="panel"><h3>Workers and notices</h3><p class="fineprint">Save an empty message to remove the popup notice.</p>${table(['Name / mobile','Plan','Balance','Submitted today','Notice'], data.users.map(u => [esc(`${u.name} · ${u.mobile}`), `${esc(money(u.plan))} ${u.expired ? badge('expired') : ''}`, esc(money(u.balance)), esc(u.submitted_today), `<form class="inline" data-form="notice" data-id="${u.id}"><input name="notice" maxlength="500" value="${esc(u.notice)}" placeholder="Notice"><button class="button light">Save</button><button type="button" class="button light" data-action="reset-user-password" data-id="${u.id}">Reset password</button></form>`]))}</div>`;
+  }
   if (tab === 'webinars') return `<div class="columns"><div class="panel"><h3>Create webinar</h3><form class="form" data-form="webinar"><label>Title<input name="title" maxlength="120" required></label><label>Time<input type="datetime-local" name="starts_at" required></label><label>HTTPS meeting link<input type="url" name="link" required></label><button class="button primary">Create webinar</button></form></div><div class="panel"><h3>Payment requests · ₹99</h3>${table(['Worker','Webinar','Status','Action'], data.webinarRequests.map(r => [esc(`${r.name} · ${r.mobile}`), esc(r.title), badge(r.status), r.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="webinar-review" data-status="approved" data-id="${r.id}">Confirm</button><button class="button light" data-action="webinar-review" data-status="rejected" data-id="${r.id}">Reject</button></div>` : '—']))}</div></div><div class="panel"><h3>Webinar list</h3>${table(['Title','Time'], data.webinars.map(w => [esc(w.title),esc(date(w.starts_at))]))}</div>`;
   if (tab === 'ledger') return `<div class="panel"><h3>Recent transactions</h3><p class="fineprint">Income includes registrations, renewals, and approved webinar payments. Payouts include withdrawals that were actually paid.</p>${table(['Date','Worker','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)),esc(l.mobile || '—'),esc(l.kind),esc(money(l.amount)),esc(l.note)]))}</div>`;
   return formsAccount();
@@ -163,6 +170,25 @@ document.addEventListener('click', async event => {
   if (event.target.closest('#close-advertiser-login')) $('#advertiser-login-dialog').close();
   if (event.target.closest('#login-tab')) openAuth('login');
   if (event.target.closest('#register-tab')) openAuth('register');
+  if (event.target.closest('#forgot-password-button')) {
+    $('#login-form').classList.add('hidden');
+    $('#forgot-password-button').classList.add('hidden');
+    $('#password-reset-request-form').classList.remove('hidden');
+    $('#back-to-login').classList.remove('hidden');
+    $('#password-reset-request-result').textContent = '';
+    $('#auth-error').textContent = '';
+    return;
+  }
+  if (event.target.closest('#back-to-login')) {
+    $('#password-reset-request-form').reset();
+    $('#password-reset-request-form').classList.add('hidden');
+    $('#back-to-login').classList.add('hidden');
+    $('#password-reset-request-result').textContent = '';
+    $('#login-form').classList.remove('hidden');
+    $('#forgot-password-button').classList.remove('hidden');
+    $('#auth-error').textContent = '';
+    return;
+  }
   if (event.target.closest('#advertiser-login-tab')) openAdvertiserAuth('login');
   if (event.target.closest('#advertiser-register-tab')) openAdvertiserAuth('register');
   if (event.target.closest('#close-notice, #notice-ok')) $('#notice-dialog').close();
@@ -178,7 +204,8 @@ document.addEventListener('click', async event => {
     if (action === 'reset-user-password') {
       if (!confirm('Reset this worker’s password? Their current sessions will be revoked and they must change the temporary password after login.')) { button.disabled = false; return; }
       const result = await api(`/api/admin/users/${id}/reset-password`, 'POST', {});
-      $('#password-reset-result').innerHTML = `<div class="panel"><h3>Temporary password — copy it now</h3><div class="key-result">${esc(result.temporaryPassword)}</div><p class="fineprint">Share this securely with the worker. They must create a new password at their next login. It will not be shown again.</p></div>`;
+      document.querySelectorAll(`[data-reset-request-user="${id}"]`).forEach(requestButton => requestButton.closest('tr')?.remove());
+      $('#password-reset-result').innerHTML = `<div class="panel"><h3>Temporary password — copy it now</h3><div class="key-result">${esc(result.temporaryPassword)}</div><p class="fineprint">After verifying the registered mobile, send this one-time password to the customer through WhatsApp. It is not included in the CSV; the customer must change it after login.</p></div>`;
       toast('Password reset. The temporary password is shown once.');
       return;
     }
@@ -213,6 +240,13 @@ document.addEventListener('submit', async event => {
   const submit = form.querySelector('button[type="submit"],button:not([type])');
   if (submit) submit.disabled = true;
   try {
+    if (form.id === 'password-reset-request-form') {
+      const result = await api('/api/password-reset-requests', 'POST', formObject(form));
+      form.reset();
+      form.classList.add('hidden');
+      $('#password-reset-request-result').textContent = result.message;
+      return;
+    }
     if (form.id === 'login-form') {
       await api('/api/login', 'POST', formObject(form));
       $('#auth-dialog').close(); tab = 'overview'; await loadDashboard();

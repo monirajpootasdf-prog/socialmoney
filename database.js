@@ -5,7 +5,7 @@ const { MongoClient } = require('mongodb');
 const names = [
   'users', 'sessions', 'registration_keys', 'tasks', 'submissions', 'ledger',
   'withdrawals', 'webinars', 'webinar_requests', 'advertisers',
-  'advertiser_campaigns', 'advertiser_transactions'
+  'advertiser_campaigns', 'advertiser_transactions', 'password_reset_requests'
 ];
 
 function normalizeMongoUri(value) {

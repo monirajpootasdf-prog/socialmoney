@@ -54,6 +54,11 @@ const strongWorkerPassword = value => typeof value === 'string' && value.length 
 const byIdDesc = { id: -1 };
 const byIdAsc = { id: 1 };
 const monthKey = date => date.slice(0, 7);
+function csvCell(value) {
+  const field = String(value ?? '');
+  const safe = /^[\s]*[=+\-@]/.test(field) ? `'${field}` : field;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 function withinLast(date, amount, unit) {
   const current = new Date();
   const cutoff = new Date(current);
@@ -154,6 +159,20 @@ async function createApp(options = {}) {
     await db.insert('sessions', { token: hash(raw), user_id: user.id });
     sessionCookie(res, raw);
     res.json({ role: 'worker' });
+  });
+  app.post('/api/password-reset-requests', rateLimit, async (req, res) => {
+    const mobile = typeof req.body.mobile === 'string' ? req.body.mobile.trim() : '';
+    if (!/^\d{10}$/.test(mobile)) return res.status(400).json({ error: 'Enter your registered 10-digit mobile number.' });
+    const user = await db.findOne('users', { mobile, role: 'worker', deleted_at: { $exists: false } });
+    if (user && !await db.findOne('password_reset_requests', { user_id: user.id, status: 'pending' })) {
+      await db.insert('password_reset_requests', {
+        user_id: user.id, name: user.name, mobile: user.mobile, status: 'pending', created_at: now()
+      });
+    }
+    res.json({
+      ok: true,
+      message: 'If an account exists for this number, support will verify the request and contact you on WhatsApp.'
+    });
   });
   app.post('/api/admin/login', rateLimit, async (req, res) => {
     const { mobile, password } = req.body;
@@ -376,6 +395,7 @@ async function createApp(options = {}) {
     const advertisers = await db.find('advertisers', {}, { sort: byIdDesc });
     const campaigns = await db.find('advertiser_campaigns', {}, { sort: byIdDesc });
     const ledger = await db.find('ledger', {}, { sort: byIdDesc, limit: 300 });
+    const passwordResetRequests = await db.find('password_reset_requests', {}, { sort: byIdDesc, limit: 500 });
     const allUsers = await db.find('users');
     const usersById = new Map(allUsers.map(user => [user.id, user]));
     const allSubmissions = submissions.length === 300 ? await db.find('submissions') : submissions;
@@ -432,6 +452,9 @@ async function createApp(options = {}) {
       keys: keysWithRefs, tasks: sortedByDate(allTasks, 'date').slice(0, 200),
       submissions: submissionsWithRefs.filter(Boolean), withdrawals: withdrawalsWithRefs, webinars,
       webinarRequests: requestsWithRefs, ledger: ledgerWithRefs,
+      passwordResetRequests: passwordResetRequests.map(({ id, user_id, name, mobile, status, created_at, resolved_at }) => ({
+        id, user_id, name, mobile, status, created_at, resolved_at: resolved_at || null
+      })),
       advertisers: advertisers.map(({ id, business_name, email, phone, status, created_at }) => ({ id, business_name, email, phone, status, created_at })),
       campaigns: campaigns.map(campaign => ({
         id: campaign.id, advertiser_id: campaign.advertiser_id, business_name: campaign.business_name,
@@ -440,6 +463,19 @@ async function createApp(options = {}) {
         ends_at: campaign.ends_at || null
       }))
     });
+  });
+  app.get('/api/admin/password-reset-requests.csv', auth, admin, async (req, res) => {
+    const requests = await db.find('password_reset_requests', {}, { sort: byIdAsc });
+    const rows = [
+      ['Request ID', 'Name', 'Mobile', 'Requested at', 'Status', 'Resolved at'],
+      ...requests.map(request => [
+        request.id, request.name, request.mobile, request.created_at, request.status, request.resolved_at || ''
+      ])
+    ];
+    const csv = `\uFEFF${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}`;
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="password-reset-requests.csv"');
+    res.send(csv);
   });
   app.post('/api/admin/keys', auth, admin, async (req, res) => {
     const { kind } = req.body;
@@ -559,7 +595,14 @@ async function createApp(options = {}) {
     if (!user) return res.status(404).json({ error: 'Worker not found.' });
     const password = temporaryPassword();
     await db.transaction(async tx => {
+      const timestamp = now();
       await tx.updateOne('users', { id: userId }, { $set: { password: passwordHash(password), must_change_password: true } });
+      const requests = await tx.find('password_reset_requests', { user_id: userId, status: 'pending' });
+      for (const request of requests) {
+        await tx.updateOne('password_reset_requests', { id: request.id, status: 'pending' }, {
+          $set: { status: 'completed', resolved_at: timestamp, resolved_by: req.user.id }
+        });
+      }
       await tx.deleteMany('sessions', { user_id: userId });
     });
     res.json({ temporaryPassword: password });
