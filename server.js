@@ -84,7 +84,7 @@ function chatAnswer(message) {
     return 'Account tab activate rahega jab approved task activity milti rahe. 10 consecutive 24-hour periods me koi task approve na ho to account inactive ho sakta hai. Renewal fee plan price ka 30% hoti hai aur admin renewal key deta hai.';
   if (/forgot password|password bhool|reset password|password reset|naya password/.test(lower))
     return 'Login popup me “Forgot password?” par click karke registered 10-digit mobile number submit karein. No automated OTP hai. Support verify karke admin se temporary password dilwaye ga; login ke baad password change zaroor karein.';
-  if (/registration key|register key|key kase|key kaise|key mil|key purchase|key lena|key kharid|key chahiye|plan.*(key|key.*plan)/.test(lower))
+  if (/registration key|register key|key kase|key kaise|key mil|key purchase|key lena|key kharid|key chahiye|to inke kaise lu|inke kaise lu|inko kaise lu|plan.*(key|key.*plan)|plan.*(kaise|kahan|kahan se)|kaise (lu|lunga|khareed|purchase|buy)|kahan se lu|kahan se mile/.test(lower))
     return 'Registration key lene ke liye apni plan card par “Contact for Plan” button par click karein; WhatsApp chat open hoga. Wahan support se bat karein aur payment confirm karne ke baad registration key purchase kar sakte hain. Agar instant reply na aaye, thodi der wait karein—support key purchase ke liye reply karega.';
   if (/password|login|account|register|registration|key|id ban/.test(lower))
     return 'Registration ke liye name, 10-digit mobile number, valid registration key aur strong password chahiye. Worker password minimum 8 characters, uppercase, lowercase, number aur symbol ke saath hona chahiye.';

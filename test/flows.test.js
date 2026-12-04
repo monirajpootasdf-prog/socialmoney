@@ -35,6 +35,7 @@ test('chat answers website questions by intent', () => {
     ['rejected task dobara submit ho sakta hai?', /resubmit nahi|Reject/, /resubmit/],
     ['password bhool gaya?', /Forgot password/, /OTP/],
     ['Registration key kaise milegi aur plan ke liye key kahan se lenge?', /Contact for Plan/, /WhatsApp/, /thodi der/],
+    ['to inke kaise lu ?', /Contact for Plan/, /WhatsApp/, /payment/, /thodi der/],
     ['account inactive kaise hota hai?', /10 consecutive/, /30%/],
     ['webinar ka link kab milega?', /₹99/, /Admin approval/],
     ['advertisement ke liye kya karna hai?', /₹199/, /24 hours/],
