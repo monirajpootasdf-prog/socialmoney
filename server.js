@@ -51,6 +51,61 @@ const text = (value, max = 500) => typeof value === 'string' && value.trim().len
 const integer = value => Number.isSafeInteger(Number(value));
 const strongWorkerPassword = value => typeof value === 'string' && value.length >= 8 && value.length <= 200
   && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9\s]/.test(value);
+function chatAnswer(message) {
+  const lower = message.toLowerCase()
+    .replace(/[?!.।]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (/(^|[^0-9])49999([^0-9]|$)/.test(lower))
+    return '₹49,999 plan me daily 20 tasks milte hain aur maximum earning ₹1,000/day hoti hai. Withdrawal target 3 ghante ka hai.';
+  if (/(^|[^0-9])19999([^0-9]|$)/.test(lower))
+    return '₹19,999 plan me daily 10 tasks milte hain aur maximum earning ₹400/day hoti hai. Withdrawal target 1 din ka hai.';
+  if (/(^|[^0-9])9999([^0-9]|$)/.test(lower))
+    return '₹9,999 plan me daily 7 tasks milte hain aur maximum earning ₹200/day hoti hai. Withdrawal target 2 din ka hai.';
+  if (/(^|[^0-9])4999([^0-9]|$)/.test(lower))
+    return '₹4,999 plan me daily 5 tasks milte hain aur maximum earning ₹100/day hoti hai. Withdrawal target 3 din ka hai.';
+  if (/(^|[^0-9])1999([^0-9]|$)/.test(lower))
+    return '₹1,999 plan me daily 3 tasks milte hain aur maximum earning ₹40/day hoti hai. Withdrawal target 4 din ka hai.';
+  if (/(^|[^0-9])999([^0-9]|$)/.test(lower))
+    return '₹999 plan me daily 2 tasks milte hain aur maximum earning ₹20/day hoti hai. ₹999 plan me har task ₹10 tak ho sakta hai aur withdrawal target 5 din ka hai.';
+
+  if (/nice (website|app)|good (website|app)|great (website|app)|bahut (badhiya|accha|achha)|website (mast|badiya|accha|achha|sundar)/.test(lower))
+    return 'Website pasand karne ke liye thank you. Agar plans, tasks, earning, withdrawal ya referral me koi help chahiye, woh pooch sakte hain.';
+  if (/mera withdrawal|withdrawal (aa|mil|received|status)|paisa (aa|mil)|payment (aa|mil)|payout (aa|mil|status)/.test(lower))
+    return 'Aapke withdrawal ka status Wallet section ki Withdrawal history me dikhega. Pending matlab review me hai, Paid matlab payment mark kiya gaya hai, aur Rejected matlab amount balance me wapas aa gaya hai.';
+  if (/minimum withdraw|min withdrawal|withdraw|payout|paisa nikal|payment kaise/.test(lower))
+    return 'Minimum withdrawal ₹1,000 hai. Wallet me UPI ya bank details daalkar request bhejein. Request bhejte hi amount balance se reserve hota hai aur decline hone par wapas aa jata hai. 5/4/3/2/1-day payment period sirf manual target hai, guarantee nahi.';
+  if (/balance|available amount|earnings|earning history|kitna paisa|mera amount/.test(lower))
+    return 'Aapka available balance worker dashboard aur Wallet section me dikhta hai. Approved task reward aur referral commission balance me credit hote hain. Withdrawal reserved hone par balance se minus ho jata hai.';
+  if (/referral|referal|refer code|commission/.test(lower))
+    return 'Direct referral par plan fee ka 5% milta hai, rounded nearest rupee. Agar aapke direct referral ne kisi aur ko referral code se register karaya ho, to aapko us plan fee ka 0.5% milta hai.';
+  if (/inactive|deactivate|renew|renewal|10 din|expire/.test(lower))
+    return 'Account tab activate rahega jab approved task activity milti rahe. 10 consecutive 24-hour periods me koi task approve na ho to account inactive ho sakta hai. Renewal fee plan price ka 30% hoti hai aur admin renewal key deta hai.';
+  if (/forgot password|password bhool|reset password|password reset|naya password/.test(lower))
+    return 'Login popup me “Forgot password?” par click karke registered 10-digit mobile number submit karein. No automated OTP hai. Support verify karke admin se temporary password dilwaye ga; login ke baad password change zaroor karein.';
+  if (/registration key|register key|key kase|key kaise|key mil|key purchase|key lena|key kharid|key chahiye|plan.*(key|key.*plan)/.test(lower))
+    return 'Registration key lene ke liye apni plan card par “Contact for Plan” button par click karein; WhatsApp chat open hoga. Wahan support se bat karein aur payment confirm karne ke baad registration key purchase kar sakte hain. Agar instant reply na aaye, thodi der wait karein—support key purchase ke liye reply karega.';
+  if (/password|login|account|register|registration|key|id ban/.test(lower))
+    return 'Registration ke liye name, 10-digit mobile number, valid registration key aur strong password chahiye. Worker password minimum 8 characters, uppercase, lowercase, number aur symbol ke saath hona chahiye.';
+  if (/same day|today|aj ka task|task date|screenshot|proof/.test(lower))
+    return 'Tasks sirf current India date ke liye submit ho sakte hain. Agar task me screenshot required hai to image upload hona zaroori hai. PNG, JPEG ya WebP accepted hai.';
+  if (/task|work|submit|approved|approval|reject|rejected|reward/.test(lower))
+    return 'Daily tasks worker dashboard se open aur submit karein. Reward tabhi credit hota hai jab admin submission approve kare. Rejected submission resubmit nahi ho sakti.';
+  if (/webinar|meeting|session|99/.test(lower))
+    return 'Webinar payment ₹99 hai. WhatsApp par payment pehle karein, phir dashboard se payment confirmation request submit karein. Admin approval ke baad webinar link aapke dashboard me dikhega.';
+  if (/advertis|advertiser|sponsored|campaign|199/.test(lower))
+    return 'Advertiser key se account register hota hai. Ad me headline, message aur HTTPS link submit hota hai. ₹199 payment admin confirm kare tab ad 24 hours ke liye worker dashboards par dikhaya jata hai.';
+  if (/block|deleted account|remove account|session|logout|logged/.test(lower))
+    return 'Admin worker ko block ya remove kar sakta hai. Blocked/deleted account ki current sessions revoke hoti hain. Financial aur task history safe rakhi ja sakti hai.';
+  if (/plan|price|fees|fee|package|rate/.test(lower))
+    return 'Plans ₹999, ₹1,999, ₹4,999, ₹9,999, ₹19,999 aur ₹49,999 hain. Daily task count, earning limit aur withdrawal target plan ke according alag hain.';
+  if (/hello|hi|namaste|namaskar|hey|hii|hlo|sup/.test(lower))
+    return 'Namaste! Main plans, registration, tasks, earnings, withdrawal, referral, password reset, webinar aur advertising ke baare me jaankari de sakta hoon.';
+  if (/thank|thanks|dhanyavad|shukriya/.test(lower))
+    return 'Aapka welcome hai. Aur kisi topic ke liye pooch sakte hain.';
+  return 'Aap kis topic par jaankari chahte hain: plan price, daily earning, registration, task submit, screenshot, balance, withdrawal, referral, password reset, account renewal, webinar, ya advertising?';
+}
 const byIdDesc = { id: -1 };
 const byIdAsc = { id: 1 };
 const monthKey = date => date.slice(0, 7);
@@ -206,6 +261,20 @@ async function createApp(options = {}) {
         const commission = Math.round(registrationKey.plan * 0.05);
         await tx.updateOne('users', { id: ref.id }, { $inc: { balance: commission } });
         await tx.insert('ledger', { user_id: ref.id, kind: 'referral', amount: commission * 100, note: `Referral: ${mobile}`, created_at: created });
+        if (ref.referred_by) {
+          const grandReferrer = await tx.findOne('users', { id: ref.referred_by, role: 'worker' });
+          if (grandReferrer) {
+            const secondLevelCommission = Math.round(registrationKey.plan * 0.005);
+            await tx.updateOne('users', { id: grandReferrer.id }, { $inc: { balance: secondLevelCommission } });
+            await tx.insert('ledger', {
+              user_id: grandReferrer.id,
+              kind: 'referral',
+              amount: secondLevelCommission * 100,
+              note: `Second-level referral: ${mobile}`,
+              created_at: created
+            });
+          }
+        }
       }
       return { ok: true };
     });
@@ -383,6 +452,58 @@ async function createApp(options = {}) {
     await db.insert('webinar_requests', { webinar_id: webinarId, user_id: req.user.id, status: 'pending', created_at: now() });
     res.json({ ok: true });
   });
+  app.post('/api/chat/start', async (req, res) => {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 100) : '';
+    const threadId = token();
+    const createdAt = now();
+    await db.insert('chat_threads', { chat_id: threadId, name: name || 'Website visitor', status: 'open', created_at: createdAt, updated_at: createdAt });
+    await db.insert('chat_messages', {
+      chat_id: threadId, sender: 'assistant', text: 'Hi! How can I help you today? You can ask about plans, registration, withdrawals, or referrals.',
+      created_at: createdAt
+    });
+    res.json({ chatId: threadId });
+  });
+  app.get('/api/chat/:chatId/messages', async (req, res) => {
+    const chatId = req.params.chatId;
+    if (!/^[A-Za-z0-9_-]{20,64}$/.test(chatId)) return res.status(400).json({ error: 'Invalid chat session.' });
+    if (!await db.findOne('chat_threads', { chat_id: chatId })) return res.status(404).json({ error: 'Chat session not found.' });
+    const messages = await db.find('chat_messages', { chat_id: chatId }, { sort: { id: 1 } });
+    res.json({ messages: messages.map(({ sender, text, created_at }) => ({ sender, text, created_at })) });
+  });
+  app.post('/api/chat/:chatId/messages', async (req, res) => {
+    const chatId = req.params.chatId;
+    const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    if (!/^[A-Za-z0-9_-]{20,64}$/.test(chatId) || !text(message, 1000)) return res.status(400).json({ error: 'Enter a valid message.' });
+    const thread = await db.findOne('chat_threads', { chat_id: chatId });
+    if (!thread) return res.status(404).json({ error: 'Chat session not found.' });
+    const timestamp = now();
+    await db.insert('chat_messages', { chat_id: chatId, sender: 'visitor', text: message, created_at: timestamp });
+    await db.updateOne('chat_threads', { chat_id: chatId }, { $set: { updated_at: timestamp } });
+    const reply = chatAnswer(message);
+    await db.insert('chat_messages', { chat_id: chatId, sender: 'assistant', text: reply, created_at: now() });
+    res.json({ ok: true, reply });
+  });
+  app.get('/api/admin/chats', auth, admin, async (req, res) => {
+    const threads = await db.find('chat_threads', {}, { sort: { updated_at: -1 } });
+    const chats = [];
+    for (const thread of threads) {
+      const messages = await db.find('chat_messages', { chat_id: thread.chat_id }, { sort: { id: 1 }, limit: 100 });
+      chats.push({
+        chatId: thread.chat_id, name: thread.name, status: thread.status, created_at: thread.created_at, updated_at: thread.updated_at,
+        messages: messages.map(({ sender, text, created_at }) => ({ sender, text, created_at }))
+      });
+    }
+    res.json({ chats });
+  });
+  app.post('/api/admin/chats/:chatId/reply', auth, admin, async (req, res) => {
+    const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    if (!text(message, 1000)) return res.status(400).json({ error: 'Enter a valid reply.' });
+    if (!await db.findOne('chat_threads', { chat_id: req.params.chatId })) return res.status(404).json({ error: 'Chat not found.' });
+    const timestamp = now();
+    await db.insert('chat_messages', { chat_id: req.params.chatId, sender: 'admin', text: message, created_at: timestamp });
+    await db.updateOne('chat_threads', { chat_id: req.params.chatId }, { $set: { updated_at: timestamp } });
+    res.json({ ok: true });
+  });
 
   app.get('/api/admin', auth, admin, async (req, res) => {
     const users = await db.find('users', { role: 'worker', deleted_at: { $exists: false } }, { sort: byIdDesc });
@@ -396,6 +517,19 @@ async function createApp(options = {}) {
     const campaigns = await db.find('advertiser_campaigns', {}, { sort: byIdDesc });
     const ledger = await db.find('ledger', {}, { sort: byIdDesc, limit: 300 });
     const passwordResetRequests = await db.find('password_reset_requests', {}, { sort: byIdDesc, limit: 500 });
+    const chatThreads = await db.find('chat_threads', {}, { sort: { updated_at: -1 } });
+    const chats = [];
+    for (const thread of chatThreads) {
+      const messages = await db.find('chat_messages', { chat_id: thread.chat_id }, { sort: { id: 1 }, limit: 100 });
+      chats.push({
+        chatId: thread.chat_id,
+        name: thread.name,
+        status: thread.status,
+        created_at: thread.created_at,
+        updated_at: thread.updated_at,
+        messages: messages.map(({ sender, text, created_at }) => ({ sender, text, created_at }))
+      });
+    }
     const allUsers = await db.find('users');
     const usersById = new Map(allUsers.map(user => [user.id, user]));
     const allSubmissions = submissions.length === 300 ? await db.find('submissions') : submissions;
@@ -451,7 +585,7 @@ async function createApp(options = {}) {
       users: userRows, summary: sums, reviews: reviewCounts, pendingWithdrawals: await db.count('withdrawals', { status: 'pending' }),
       keys: keysWithRefs, tasks: sortedByDate(allTasks, 'date').slice(0, 200),
       submissions: submissionsWithRefs.filter(Boolean), withdrawals: withdrawalsWithRefs, webinars,
-      webinarRequests: requestsWithRefs, ledger: ledgerWithRefs,
+      webinarRequests: requestsWithRefs, ledger: ledgerWithRefs, chats,
       passwordResetRequests: passwordResetRequests.map(({ id, user_id, name, mobile, status, created_at, resolved_at }) => ({
         id, user_id, name, mobile, status, created_at, resolved_at: resolved_at || null
       })),
@@ -743,4 +877,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { createApp, plans, expired };
+module.exports = { createApp, plans, expired, chatAnswer };

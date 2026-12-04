@@ -8,6 +8,8 @@ const shortDate = value => value ? new Date(value).toLocaleDateString('en-IN', {
 const badge = value => `<span class="badge ${esc(value)}">${esc(({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected', paid: 'Paid', expired: 'Inactive', blocked: 'Blocked', verified: 'Verified', active: 'Active' })[value] || value)}</span>`;
 let config, me, data, tab = 'overview';
 let toastTimer;
+let publicChatTimer;
+let adminChatTimer;
 function toast(message) {
   const el = $('#toast');
   el.textContent = message;
@@ -75,7 +77,7 @@ function workerView() {
   if (tab === 'overview') return `<div class="stats">${stat('Available balance', money(me.balance))}${stat('Your plan', money(me.plan))}${stat("Today's tasks", `${data.tasks.length} / ${p.tasks}`)}${stat('Withdrawal target*', `${p.days} days`)}</div>
     ${me.expired ? `<div class="alert">Your account is inactive. The renewal fee is ${money(me.plan * 30 / 100)}. Contact us on WhatsApp to renew.<div class="inline">${contact('Contact on WhatsApp', `I need to renew the account for mobile ${me.mobile}.`)}</div><form class="inline" data-form="renew"><input name="key" placeholder="Renewal key" required><button class="button primary">Renew account</button></form></div>` : ''}
     <div class="columns"><div class="panel"><h3>Today's tasks</h3>${data.tasks.length ? data.tasks.map(t => `<div class="item"><div class="item-head"><div><h4>${esc(t.title)}</h4><p>${esc(t.instructions)}</p><span class="list-meta">${money(t.reward)} ${t.screenshot ? ' · Screenshot required' : ''}</span></div>${t.status ? badge(t.status) : ''}</div>${t.link ? `<p><a class="button light" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open task</a></p>` : ''}${t.note ? `<p>Admin: ${esc(t.note)}</p>` : ''}${!t.status && !me.expired ? `<form class="inline" data-form="task" data-id="${t.id}" enctype="multipart/form-data">${t.screenshot ? '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" required>' : '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" aria-label="Optional screenshot">'}<button class="button primary">Submit</button></form>` : ''}</div>`).join('') : empty("No tasks are available today.")}</div>
-    <div class="panel"><h3>Your referral code</h3><p>Share this code when someone registers. You will receive 5% of their plan fee, rounded to the nearest rupee.</p><div class="key-result">${esc(me.referral_code)}</div><p class="fineprint">${data.referrals.length} team members · Daily status is based on viewing an ad today.</p>${table(['Team member','Joining date','Daily ad status'], data.referrals.map(member => [esc(member.name), esc(shortDate(member.created_at)), `<span class="badge ${member.active ? 'approved' : 'expired'}">${member.active ? 'Active' : 'Inactive'}</span>`]))}</div></div>
+    <div class="panel"><h3>Your referral code</h3><p>Share this code when someone registers. You receive 5% of their plan fee directly. If your referral refers someone else, you receive 0.5% of that plan fee, rounded to the nearest rupee.</p><div class="key-result">${esc(me.referral_code)}</div><p class="fineprint">${data.referrals.length} direct team members · Daily status is based on viewing an ad today.</p>${table(['Team member','Joining date','Daily ad status'], data.referrals.map(member => [esc(member.name), esc(shortDate(member.created_at)), `<span class="badge ${member.active ? 'approved' : 'expired'}">${member.active ? 'Active' : 'Inactive'}</span>`]))}</div></div>
     ${data.campaigns.length ? `<div class="panel"><h3>Sponsored ads</h3><p class="fineprint">Viewing an ad marks you active for today.</p>${data.campaigns.map(ad => `<article class="campaign-card" data-campaign-id="${ad.id}"><span class="eyebrow">Sponsored · ${esc(ad.business_name)}</span><h3>${esc(ad.headline)}</h3><p>${esc(ad.message)}</p><a class="button light" href="${esc(ad.link)}" target="_blank" rel="noopener noreferrer">View offer ↗</a></article>`).join('')}</div>` : ''}`;
   if (tab === 'wallet') return `<div class="columns"><div class="panel"><h3>Withdrawal request</h3><div class="wallet-balance"><span>Available balance</span><strong>${money(me.balance)}</strong></div><p class="fineprint">Minimum withdrawal: ₹1,000. The amount is reserved from your balance when you request it and returned if the request is declined. The ${p.days}-day period is a manual payment target, not a guarantee.</p><form class="form" data-form="withdraw"><label>Amount (₹)<input type="number" min="1000" step="1" name="amount" required></label><label>Method<select name="method"><option value="UPI">UPI</option><option value="bank">Bank account</option></select></label><label>UPI ID or account number, IFSC, and account name<textarea name="details" maxlength="300" required></textarea></label><button class="button primary">Submit request</button></form></div><div class="panel"><h3>Withdrawal history</h3>${table(['Date','Amount','Status','Note'], data.withdrawals.map(w => [esc(date(w.created_at)), esc(money(w.amount)), badge(w.status), esc(w.note || '—')]))}</div></div><div class="panel"><h3>Earnings history</h3>${table(['Date','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)), esc(l.kind), esc(money(l.amount)), esc(l.note)]))}</div>`;
   if (tab === 'webinars') return `<div class="panel"><h3>Webinars · ₹99</h3><p class="fineprint">Pay via WhatsApp first, then submit a request. The link will be available after the admin confirms payment.</p>${contact('Contact us to pay', `I want to pay ₹99 for a webinar. Mobile: ${me.mobile}`)}${data.webinars.length ? data.webinars.map(w => `<div class="item"><div class="item-head"><div><h4>${esc(w.title)}</h4><span class="list-meta">${esc(date(w.starts_at))}</span></div>${w.status ? badge(w.status) : ''}</div><div class="inline">${w.link ? `<a class="button primary" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">Open webinar ↗</a>` : !w.status ? `<button class="button light" data-action="webinar-request" data-id="${w.id}">Request payment confirmation</button>` : ''}</div></div>`).join('') : empty()}</div>`;
@@ -100,6 +102,7 @@ function adminView() {
     return `<div id="password-reset-result"></div><div class="panel"><div class="item-head"><div><h3>Password reset requests</h3><p class="fineprint">Verify the registered mobile before sending a one-time temporary password. Passwords are never saved in this Excel-friendly CSV.</p></div><a class="button light" href="/api/admin/password-reset-requests.csv">Download CSV for Excel</a></div>${table(['Requested','Customer','Status','Action'], resetRequests.map(request => [esc(date(request.created_at)), esc(`${request.name} · ${request.mobile}`), badge(request.status), `<button class="button primary" data-action="reset-user-password" data-id="${request.user_id}" data-reset-request-user="${request.user_id}">Reset password</button>`]))}</div><div class="panel"><h3>Workers and notices</h3><p class="fineprint">Save an empty message to remove the popup notice.</p>${table(['Name / mobile','Plan','Balance','Submitted today','Notice'], data.users.map(u => [esc(`${u.name} · ${u.mobile}`), `${esc(money(u.plan))} ${u.expired ? badge('expired') : ''}`, esc(money(u.balance)), esc(u.submitted_today), `<form class="inline" data-form="notice" data-id="${u.id}"><input name="notice" maxlength="500" value="${esc(u.notice)}" placeholder="Notice"><button class="button light">Save</button><button type="button" class="button light" data-action="reset-user-password" data-id="${u.id}">Reset password</button></form>`]))}</div>`;
   }
   if (tab === 'webinars') return `<div class="columns"><div class="panel"><h3>Create webinar</h3><form class="form" data-form="webinar"><label>Title<input name="title" maxlength="120" required></label><label>Time<input type="datetime-local" name="starts_at" required></label><label>HTTPS meeting link<input type="url" name="link" required></label><button class="button primary">Create webinar</button></form></div><div class="panel"><h3>Payment requests · ₹99</h3>${table(['Worker','Webinar','Status','Action'], data.webinarRequests.map(r => [esc(`${r.name} · ${r.mobile}`), esc(r.title), badge(r.status), r.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="webinar-review" data-status="approved" data-id="${r.id}">Confirm</button><button class="button light" data-action="webinar-review" data-status="rejected" data-id="${r.id}">Reject</button></div>` : '—']))}</div></div><div class="panel"><h3>Webinar list</h3>${table(['Title','Time'], data.webinars.map(w => [esc(w.title),esc(date(w.starts_at))]))}</div>`;
+  if (tab === 'chats') return `<div class="panel"><h3>Live support chats</h3><p class="fineprint">Reply to real visitors here. Messages are saved and new visitor messages appear after refreshing.</p><div id="admin-chat-list">${data.chats.length ? data.chats.map(chat => `<article class="chat-admin-thread"><div class="chat-admin-thread-head"><strong>${esc(chat.name)}</strong><span>${esc(date(chat.updated_at))}</span></div><div class="chat-admin-messages">${chat.messages.map(message => `<div class="chat-message ${esc(message.sender)}">${esc(message.text)}</div>`).join('')}</div><form class="chat-admin-compose" data-chat-reply="${esc(chat.chatId)}"><input name="message" maxlength="1000" required placeholder="Reply as support…"><button type="submit">Send</button></form></article>`).join('') : '<p class="fineprint">No chats yet.</p>'}</div></div>`;
   if (tab === 'ledger') return `<div class="panel"><h3>Recent transactions</h3><p class="fineprint">Income includes registrations, renewals, and approved webinar payments. Payouts include withdrawals that were actually paid.</p>${table(['Date','Worker','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)),esc(l.mobile || '—'),esc(l.kind),esc(money(l.amount)),esc(l.note)]))}</div>`;
   return formsAccount();
 }
@@ -116,8 +119,19 @@ function renderDashboard() {
   const isAdmin = me.role === 'admin';
   const isAdvertiser = me.role === 'advertiser';
   const mustChangePassword = me.role === 'worker' && me.must_change_password;
-  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['keys','Registration keys'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['wallet','Wallet'],['webinars','Webinars'],['account','Account']];
+  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['keys','Registration keys'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['chats','Live chat'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['wallet','Wallet'],['webinars','Webinars'],['account','Account']];
   $('#dashboard').innerHTML = `<div class="dash-head"><div><div class="eyebrow">${isAdmin ? 'ADMIN WORKSPACE' : isAdvertiser ? 'ADVERTISER WORKSPACE' : 'WORKER WORKSPACE'}</div><h1>Hello, ${esc(me.name)} 👋</h1><p>${isAdmin ? 'Monitor your team and activity.' : isAdvertiser ? 'Create and track your ads.' : 'Your work and progress for today.'}</p></div><div class="dash-actions"><button class="button refresh-button" data-action="refresh">Refresh ↻</button><button class="button logout-button" data-action="logout">Log out</button></div></div>${mustChangePassword ? '<p class="fineprint">Your password was reset by an admin. Change it to continue.</p>' : ''}<nav class="dash-nav">${tabs.map(([id,label]) => `<button data-tab="${id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>${isAdmin ? adminView() : isAdvertiser ? (tab === 'account' ? formsAccount() : advertiserView()) : workerView()}`;
+  clearInterval(adminChatTimer);
+  if (isAdmin && tab === 'chats') {
+    adminChatTimer = setInterval(async () => {
+      try {
+        data = await api('/api/admin');
+        renderDashboard();
+      } catch (error) {
+        clearInterval(adminChatTimer);
+      }
+    }, 3000);
+  }
 }
 async function loadDashboard(profile) {
   me = profile || await api('/api/me');
@@ -240,6 +254,13 @@ document.addEventListener('submit', async event => {
   const submit = form.querySelector('button[type="submit"],button:not([type])');
   if (submit) submit.disabled = true;
   try {
+    if (form.classList.contains('chat-admin-compose')) {
+      const chatId = form.dataset.chatReply;
+      await api(`/api/admin/chats/${encodeURIComponent(chatId)}/reply`, 'POST', formObject(form));
+      await loadDashboard();
+      toast('Reply sent.');
+      return;
+    }
     if (form.id === 'password-reset-request-form') {
       const result = await api('/api/password-reset-requests', 'POST', formObject(form));
       form.reset();
@@ -325,26 +346,91 @@ function setupFloatingButtons() {
   const whatsappBtn = $('#whatsapp-btn');
   const whatsappPopup = $('#whatsapp-popup');
   const closePopup = $('#close-whatsapp-popup');
-  const sendWhatsappBtn = $('#send-whatsapp');
+  const chatForm = $('#chat-form');
+  const chatInput = $('#chat-input');
+  const chatMessages = $('#chat-messages');
   
   if (!whatsappBtn) return;
-  
-  whatsappBtn.addEventListener('click', () => {
+
+  let chatId = localStorage.getItem('socialMoneyChatId');
+  let chatTimer;
+
+  function renderMessages(messages) {
+    chatMessages.innerHTML = messages.map(message => `
+      <div class="chat-message ${esc(message.sender)}">
+        ${esc(message.text)}
+      </div>
+    `).join('');
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  async function refreshChat() {
+    if (!chatId) return;
+    try {
+      const result = await api(`/api/chat/${encodeURIComponent(chatId)}/messages`);
+      renderMessages(result.messages);
+    } catch (error) {
+      if (/Chat session not found|Invalid chat session/i.test(error.message)) {
+        chatId = null;
+        localStorage.removeItem('socialMoneyChatId');
+        await ensureChat();
+        if (chatId) {
+          const result = await api(`/api/chat/${encodeURIComponent(chatId)}/messages`);
+          renderMessages(result.messages);
+        }
+      } else {
+        clearInterval(chatTimer);
+      }
+    }
+  }
+
+  async function openChat() {
     whatsappPopup.classList.toggle('show');
+    await ensureChat();
+    await refreshChat();
+    clearInterval(publicChatTimer);
+    clearInterval(chatTimer);
+    chatTimer = setInterval(refreshChat, 3000);
+  }
+
+  async function ensureChat() {
+    if (chatId) return;
+    try {
+      const result = await api('/api/chat/start', 'POST', { name: me?.name || 'Website visitor' });
+      chatId = result.chatId;
+      localStorage.setItem('socialMoneyChatId', chatId);
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+
+  ensureChat().then(() => {
+    clearInterval(publicChatTimer);
+    publicChatTimer = setInterval(refreshChat, 3000);
   });
+
+  whatsappBtn.addEventListener('click', openChat);
   
   closePopup.addEventListener('click', () => {
     whatsappPopup.classList.remove('show');
+    clearInterval(chatTimer);
+    clearInterval(publicChatTimer);
+    publicChatTimer = setInterval(refreshChat, 3000);
   });
-  
-  sendWhatsappBtn.addEventListener('click', () => {
-    if (config.whatsapp) {
-      const message = "Hello, I'm interested in earning through social media tasks on WorkNest. Can you help me get started?";
-      window.open(`https://wa.me/${config.whatsapp}?text=${encodeURIComponent(message)}`, '_blank');
-      whatsappPopup.classList.remove('show');
+
+  chatForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const message = chatInput.value.trim();
+    if (!chatId || !message) return;
+    chatInput.value = '';
+    try {
+      await api(`/api/chat/${encodeURIComponent(chatId)}/messages`, 'POST', { message });
+      await refreshChat();
+    } catch (error) {
+      toast(error.message);
     }
   });
-  
+
   document.addEventListener('click', (e) => {
     if (!whatsappBtn.contains(e.target) && !whatsappPopup.contains(e.target)) {
       whatsappPopup.classList.remove('show');

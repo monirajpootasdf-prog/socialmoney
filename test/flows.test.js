@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createMemoryStore, normalizeMongoUri } = require('../database');
-const { createApp } = require('../server');
+const { createApp, chatAnswer } = require('../server');
 
 test('normalizes quoted MongoDB URIs and special characters in credentials', () => {
   assert.equal(
@@ -22,6 +22,28 @@ test('normalizes quoted MongoDB URIs and special characters in credentials', () 
 test('requires an Atlas connection string instead of falling back to local storage', async () => {
   const { createMongoStore } = require('../database');
   await assert.rejects(createMongoStore(''), /MONGODB_URI is required/);
+});
+
+test('chat answers website questions by intent', () => {
+  const cases = [
+    ['49999 wala plan kitna daily task aur earning hai?', /20 tasks/, /₹1,000\/day/],
+    ['999 plan me kitna milega?', /2 tasks/, /₹20\/day/],
+    ['withdrawal kaise milega?', /₹1,000/, /Wallet/],
+    ['mera withdrawal kab aaye ga?', /Withdrawal history/, /Pending/],
+    ['referral income kitni hai?', /5%/, /0\.5%/],
+    ['task kaise submit kare?', /screenshot|Daily tasks|daily tasks/, /admin submission approve|approved/],
+    ['rejected task dobara submit ho sakta hai?', /resubmit nahi|Reject/, /resubmit/],
+    ['password bhool gaya?', /Forgot password/, /OTP/],
+    ['Registration key kaise milegi aur plan ke liye key kahan se lenge?', /Contact for Plan/, /WhatsApp/, /thodi der/],
+    ['account inactive kaise hota hai?', /10 consecutive/, /30%/],
+    ['webinar ka link kab milega?', /₹99/, /Admin approval/],
+    ['advertisement ke liye kya karna hai?', /₹199/, /24 hours/],
+    ['balance kahan dikhega?', /available balance|balance/, /Wallet/]
+  ];
+  for (const [question, ...patterns] of cases) {
+    const answer = chatAnswer(question);
+    for (const pattern of patterns) assert.match(answer, pattern);
+  }
 });
 
 test('registration, task review, withdrawal, renewal and webinar flows', async t => {
@@ -61,6 +83,34 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const adminLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' });
   const admin = adminLogin.cookie;
   assert.ok(admin);
+  const chatStart = await post('/api/chat/start', { name: 'Test Visitor' });
+  assert.equal(chatStart.status, 200);
+  assert.ok(chatStart.result.chatId);
+  const unauthenticatedMessages = await request(`/api/chat/${chatStart.result.chatId}/messages`);
+  assert.equal(unauthenticatedMessages.status, 200);
+  const chatMessage = await post(`/api/chat/${chatStart.result.chatId}/messages`, { message: 'How do withdrawals work?' });
+  assert.equal(chatMessage.status, 200);
+  assert.match(chatMessage.result.reply, /withdrawal|₹1,000/i);
+  const hindiChatMessage = await post(`/api/chat/${chatStart.result.chatId}/messages`, { message: 'Plan kitna hai aur price kya hai?' });
+  assert.equal(hindiChatMessage.status, 200);
+  assert.match(hindiChatMessage.result.reply, /₹999/);
+  const plan999ChatMessage = await post(`/api/chat/${chatStart.result.chatId}/messages`, { message: '999 wale me kitni earning hogi?' });
+  assert.equal(plan999ChatMessage.status, 200);
+  assert.match(plan999ChatMessage.result.reply, /daily 2 tasks/);
+  assert.match(plan999ChatMessage.result.reply, /₹20\/day/);
+  const plan49999ChatMessage = await post(`/api/chat/${chatStart.result.chatId}/messages`, { message: '49999 wale me kitni earning hogi?' });
+  assert.equal(plan49999ChatMessage.status, 200);
+  assert.match(plan49999ChatMessage.result.reply, /daily 20 tasks/);
+  assert.match(plan49999ChatMessage.result.reply, /₹1,000\/day/);
+  const referralChatMessage = await post(`/api/chat/${chatStart.result.chatId}/messages`, { message: 'Referral se 0.5 percent milega?' });
+  assert.equal(referralChatMessage.status, 200);
+  assert.match(referralChatMessage.result.reply, /0\.5%/);
+  const unknownChatMessage = await post(`/api/chat/${chatStart.result.chatId}/messages`, { message: 'Mujhe is app ke baare me kuch samajh nahi aa raha.' });
+  assert.equal(unknownChatMessage.status, 200);
+  assert.match(unknownChatMessage.result.reply, /plans, registration|kis information/i);
+  assert.equal((await post(`/api/admin/chats/${chatStart.result.chatId}/reply`, { message: 'Our support team will help you.' }, admin)).status, 200);
+  const chatData = (await request('/api/admin', { cookie: admin })).result.chats;
+  assert.equal(chatData[0].messages.some(message => message.sender === 'admin'), true);
   assert.match(adminLogin.setCookie, /Max-Age=315360000/i);
   assert.equal((await db.findOne('sessions', { user_id: 1 })).expires, undefined);
   await db.updateOne('sessions', { user_id: 1 }, { $set: { expires: new Date(Date.now() + 86400000).toISOString() } });
@@ -263,6 +313,56 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
   assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'another-secure-admin-pass' })).status, 200);
   const logoutLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'another-secure-admin-pass' });
+  assert.equal(logoutLogin.status, 200);
+  assert.ok(logoutLogin.cookie);
   assert.equal((await post('/api/logout', {}, logoutLogin.cookie)).status, 200);
   assert.equal((await request('/api/me', { cookie: logoutLogin.cookie })).status, 401);
+});
+
+test('second-level referrals earn 0.5 percent', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-referral-test-'));
+  const { app, db } = await createApp({
+    uploadDir: dir,
+    db: createMemoryStore(),
+    adminMobile: '9000000000',
+    adminPassword: 'a-secure-admin-password'
+  });
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => { server.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  async function post(url, body, cookie) {
+    const headers = { origin: base, 'content-type': 'application/json' };
+    if (cookie) headers.cookie = cookie;
+    const response = await fetch(base + url, { method: 'POST', headers, body: JSON.stringify(body) });
+    return { status: response.status, result: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  }
+
+  const admin = (await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).cookie;
+  const keyA = (await post('/api/admin/keys', { kind: 'registration', plan: 999 }, admin)).result;
+  assert.equal((await post('/api/register', { mobile: '9111111111', name: 'A', key: keyA.key, password: 'WorkerPass123!' })).status, 200);
+  const loginA = await post('/api/login', { mobile: '9111111111', password: 'WorkerPass123!' });
+  const meA = await fetch(base + '/api/me', { headers: { origin: base, cookie: loginA.cookie } }).then(response => response.json());
+
+  const keyB = (await post('/api/admin/keys', { kind: 'registration', plan: 1999 }, admin)).result;
+  assert.equal((await post('/api/register', {
+    mobile: '9222222222', name: 'B', key: keyB.key, password: 'WorkerPass456!',
+    referral: meA.referral_code
+  })).status, 200);
+  const loginB = await post('/api/login', { mobile: '9222222222', password: 'WorkerPass456!' });
+  const meB = await fetch(base + '/api/me', { headers: { origin: base, cookie: loginB.cookie } }).then(response => response.json());
+  assert.equal((await db.findOne('users', { mobile: '9111111111' })).balance, 100);
+
+  const keyC = (await post('/api/admin/keys', { kind: 'registration', plan: 4999 }, admin)).result;
+  assert.equal((await post('/api/register', {
+    mobile: '9333333333', name: 'C', key: keyC.key, password: 'WorkerPass789!',
+    referral: meB.referral_code
+  })).status, 200);
+
+  const updatedA = await db.findOne('users', { mobile: '9111111111' });
+  const updatedB = await db.findOne('users', { mobile: '9222222222' });
+  assert.equal(updatedA.balance, 125);
+  assert.equal(updatedB.balance, 250);
+  assert.equal(await db.count('ledger', { user_id: updatedA.id, kind: 'referral', note: 'Second-level referral: 9333333333' }), 1);
 });
