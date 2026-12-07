@@ -10,14 +10,84 @@ const { createMongoStore } = require('./database');
 
 const defaultWhatsAppNumber = '916269065434';
 const persistentSessionMs = 10 * 365 * 86400000;
+const withdrawalWorkingDays = 7;
 const plans = [
-  { price: 999, tasks: 2, daily: 20, days: 5 },
-  { price: 1999, tasks: 3, daily: 40, days: 4 },
-  { price: 4999, tasks: 5, daily: 100, days: 3 },
-  { price: 9999, tasks: 7, daily: 200, days: 2 },
-  { price: 19999, tasks: 10, daily: 400, days: 1 },
-  { price: 49999, tasks: 20, daily: 1000, days: 0 }
+  { price: 999, tasks: 2, daily: 20 },
+  { price: 1999, tasks: 3, daily: 40 },
+  { price: 4999, tasks: 5, daily: 100 },
+  { price: 9999, tasks: 7, daily: 200 },
+  { price: 19999, tasks: 10, daily: 400 },
+  { price: 49999, tasks: 20, daily: 1000 }
 ];
+const defaultSiteSettings = {
+  founderName: '', legalEntity: '', registrationType: '', registrationNumber: '',
+  officeAddress: '13 Stamford Road, Singapore 178905',
+  phone: '', email: '', grievanceOfficerName: '', grievanceOfficerEmail: '', grievanceOfficerPhone: '',
+  grievanceOfficerAddress: '', socialInstagram: '', socialFacebook: '', socialYoutube: '',
+  socialLinkedin: '', socialX: '', trainingDescription: 'The enrollment fee covers a PDF learning guide and an online training class. Task rewards are separate and are credited only after completed tasks are approved. Task availability and earnings are not guaranteed.',
+  trainingGuideUrl: '', trainingClassUrl: '', privacyPolicy: '', terms: '', refundPolicy: '', grievanceProcess: '',
+  faqSafety: 'The enrollment fee covers the PDF guide and online training class. Task rewards are separate and credited only after completed tasks are approved; task availability and earnings are not guaranteed. Review the published policies before joining, and never share your password, OTP or payment PIN.',
+  faqPayout: 'Approved withdrawal requests are processed within 7 working days. The minimum withdrawal request is ₹1,000. Keep your UPI or bank details accurate and check the Wallet for status.',
+  faqEarnings: 'Published plan limits range from up to ₹20/day on the ₹999 plan to up to ₹1,000/day on the ₹49,999 plan. These are maximums, not guaranteed income: only approved tasks are credited and task availability can vary.',
+  faqJoiningFee: 'The joining fee pays for the learning package: a PDF guide and an online training class. Task rewards are separate and are credited only after you complete assigned tasks and they are approved. The fee does not guarantee tasks or income.'
+};
+const siteSettingLimits = {
+  founderName: 120, legalEntity: 200, registrationType: 80, registrationNumber: 120, officeAddress: 1000,
+  phone: 40, email: 254, grievanceOfficerName: 120, grievanceOfficerEmail: 254,
+  grievanceOfficerPhone: 40, grievanceOfficerAddress: 1000, socialInstagram: 2048,
+  socialFacebook: 2048, socialYoutube: 2048, socialLinkedin: 2048, socialX: 2048,
+  trainingDescription: 2000, trainingGuideUrl: 2048, trainingClassUrl: 2048,
+  privacyPolicy: 20000, terms: 20000, refundPolicy: 20000, grievanceProcess: 10000,
+  faqSafety: 2000, faqPayout: 2000, faqEarnings: 2000, faqJoiningFee: 2000
+};
+const socialFields = ['socialInstagram', 'socialFacebook', 'socialYoutube', 'socialLinkedin', 'socialX'];
+const trainingUrlFields = ['trainingGuideUrl', 'trainingClassUrl'];
+const socialHosts = {
+  socialInstagram: ['instagram.com'], socialFacebook: ['facebook.com', 'fb.com'],
+  socialYoutube: ['youtube.com', 'youtu.be'], socialLinkedin: ['linkedin.com'],
+  socialX: ['x.com', 'twitter.com']
+};
+function cleanSiteSettings(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const settings = {};
+  for (const [field, max] of Object.entries(siteSettingLimits)) {
+    const value = input[field];
+    if (typeof value !== 'string' || value.length > max) return null;
+    settings[field] = value.trim();
+  }
+  for (const field of socialFields) {
+    if (!settings[field]) continue;
+    let url;
+    try { url = new URL(settings[field]); } catch { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    const host = url.hostname.toLowerCase();
+    if (!socialHosts[field].some(domain => host === domain || host.endsWith(`.${domain}`))) return null;
+    settings[field] = url.href;
+  }
+  for (const field of trainingUrlFields) {
+    if (!settings[field]) continue;
+    let url;
+    try { url = new URL(settings[field]); } catch { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    settings[field] = url.href;
+  }
+  if (settings.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.email)) return null;
+  if (settings.grievanceOfficerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.grievanceOfficerEmail)) return null;
+  return settings;
+}
+function siteSettingsValues(record = {}) {
+  const values = { ...defaultSiteSettings };
+  for (const field of Object.keys(siteSettingLimits)) {
+    if (typeof record[field] === 'string') values[field] = record[field];
+  }
+  return values;
+}
+function publicSiteSettings(record = {}) {
+  const settings = siteSettingsValues(record);
+  delete settings.trainingGuideUrl;
+  delete settings.trainingClassUrl;
+  return settings;
+}
 const planFor = price => plans.find(plan => plan.price === Number(price));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const token = () => crypto.randomBytes(24).toString('base64url');
@@ -57,31 +127,37 @@ function chatAnswer(message) {
     .replace(/\s+/g, ' ')
     .trim();
 
+  if (/joining fee|plan fee|course|training|pdf guide|online class|learning material/.test(lower)) {
+    const feePlan = plans.find(({ price }) => new RegExp(`(^|[^0-9])${price}([^0-9]|$)`).test(lower));
+    const fee = feePlan ? `₹${feePlan.price.toLocaleString('en-IN')} plan ka joining fee` : 'Plan ka joining fee';
+    return `${fee} learning package ke liye hai: PDF guide aur online training class. Task rewards is fee se alag hain; assigned tasks complete aur approve hone par hi reward milta hai. Tasks ya income guaranteed nahi hain.`;
+  }
+
   if (/(^|[^0-9])49999([^0-9]|$)/.test(lower))
-    return '₹49,999 plan me daily 20 tasks milte hain aur maximum earning ₹1,000/day hoti hai. Withdrawal target 3 ghante ka hai.';
+    return '₹49,999 plan me daily 20 tasks milte hain aur maximum earning ₹1,000/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
   if (/(^|[^0-9])19999([^0-9]|$)/.test(lower))
-    return '₹19,999 plan me daily 10 tasks milte hain aur maximum earning ₹400/day hoti hai. Withdrawal target 1 din ka hai.';
+    return '₹19,999 plan me daily 10 tasks milte hain aur maximum earning ₹400/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
   if (/(^|[^0-9])9999([^0-9]|$)/.test(lower))
-    return '₹9,999 plan me daily 7 tasks milte hain aur maximum earning ₹200/day hoti hai. Withdrawal target 2 din ka hai.';
+    return '₹9,999 plan me daily 7 tasks milte hain aur maximum earning ₹200/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
   if (/(^|[^0-9])4999([^0-9]|$)/.test(lower))
-    return '₹4,999 plan me daily 5 tasks milte hain aur maximum earning ₹100/day hoti hai. Withdrawal target 3 din ka hai.';
+    return '₹4,999 plan me daily 5 tasks milte hain aur maximum earning ₹100/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
   if (/(^|[^0-9])1999([^0-9]|$)/.test(lower))
-    return '₹1,999 plan me daily 3 tasks milte hain aur maximum earning ₹40/day hoti hai. Withdrawal target 4 din ka hai.';
+    return '₹1,999 plan me daily 3 tasks milte hain aur maximum earning ₹40/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
   if (/(^|[^0-9])999([^0-9]|$)/.test(lower))
-    return '₹999 plan me daily 2 tasks milte hain aur maximum earning ₹20/day hoti hai. ₹999 plan me har task ₹10 tak ho sakta hai aur withdrawal target 5 din ka hai.';
+    return '₹999 plan me daily 2 tasks milte hain aur maximum earning ₹20/day hoti hai. ₹999 plan me har task ₹10 tak ho sakta hai aur approved withdrawal requests 7 working days ke andar process hoti hain.';
 
   if (/nice (website|app)|good (website|app)|great (website|app)|bahut (badhiya|accha|achha)|website (mast|badiya|accha|achha|sundar)/.test(lower))
     return 'Website pasand karne ke liye thank you. Agar plans, tasks, earning, withdrawal ya referral me koi help chahiye, woh pooch sakte hain.';
   if (/mera withdrawal|withdrawal (aa|mil|received|status)|paisa (aa|mil)|payment (aa|mil)|payout (aa|mil|status)/.test(lower))
     return 'Aapke withdrawal ka status Wallet section ki Withdrawal history me dikhega. Pending matlab review me hai, Paid matlab payment mark kiya gaya hai, aur Rejected matlab amount balance me wapas aa gaya hai.';
   if (/minimum withdraw|min withdrawal|withdraw|payout|paisa nikal|payment kaise/.test(lower))
-    return 'Minimum withdrawal ₹1,000 hai. Wallet me UPI ya bank details daalkar request bhejein. Request bhejte hi amount balance se reserve hota hai aur decline hone par wapas aa jata hai. 5/4/3/2/1-day payment period sirf manual target hai, guarantee nahi.';
+    return 'Minimum withdrawal ₹1,000 hai. Wallet me UPI ya bank details daalkar request bhejein. Request bhejte hi amount balance se reserve hota hai aur decline hone par wapas aa jata hai. Approved requests 7 working days ke andar process hoti hain.';
   if (/balance|available amount|earnings|earning history|kitna paisa|mera amount/.test(lower))
     return 'Aapka available balance worker dashboard aur Wallet section me dikhta hai. Approved task reward aur referral commission balance me credit hote hain. Withdrawal reserved hone par balance se minus ho jata hai.';
   if (/referral|referal|refer code|commission/.test(lower))
     return 'Direct referral par plan fee ka 5% milta hai, rounded nearest rupee. Agar aapke direct referral ne kisi aur ko referral code se register karaya ho, to aapko us plan fee ka 0.5% milta hai.';
   if (/inactive|deactivate|renew|renewal|10 din|expire/.test(lower))
-    return 'Account tab activate rahega jab approved task activity milti rahe. 10 consecutive 24-hour periods me koi task approve na ho to account inactive ho sakta hai. Renewal fee plan price ka 30% hoti hai aur admin renewal key deta hai.';
+    return 'Agar 10 consecutive 24-hour periods me koi task approve na ho to account inactive ho sakta hai. Account dobara activate karna aapki choice hai; renewal charge plan price ka 30% hai. Ye alag deactivation penalty nahi hai.';
   if (/forgot password|password bhool|reset password|password reset|naya password/.test(lower))
     return 'Login popup me “Forgot password?” par click karke registered 10-digit mobile number submit karein. No automated OTP hai. Support verify karke admin se temporary password dilwaye ga; login ke baad password change zaroor karein.';
   if (/registration key|register key|key kase|key kaise|key mil|key purchase|key lena|key kharid|key chahiye|to inke kaise lu|inke kaise lu|inko kaise lu|plan.*(key|key.*plan)|plan.*(kaise|kahan|kahan se)|kaise (lu|lunga|khareed|purchase|buy)|kahan se lu|kahan se mile/.test(lower))
@@ -99,7 +175,7 @@ function chatAnswer(message) {
   if (/block|deleted account|remove account|session|logout|logged/.test(lower))
     return 'Admin worker ko block ya remove kar sakta hai. Blocked/deleted account ki current sessions revoke hoti hain. Financial aur task history safe rakhi ja sakti hai.';
   if (/plan|price|fees|fee|package|rate/.test(lower))
-    return 'Plans ₹999, ₹1,999, ₹4,999, ₹9,999, ₹19,999 aur ₹49,999 hain. Daily task count, earning limit aur withdrawal target plan ke according alag hain.';
+    return 'Plans ₹999, ₹1,999, ₹4,999, ₹9,999, ₹19,999 aur ₹49,999 hain. Daily task count aur maximum earning limit plan ke hisaab se alag hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
   if (/hello|hi|namaste|namaskar|hey|hii|hlo|sup/.test(lower))
     return 'Namaste! Main plans, registration, tasks, earnings, withdrawal, referral, password reset, webinar aur advertising ke baare me jaankari de sakta hoon.';
   if (/thank|thanks|dhanyavad|shukriya/.test(lower))
@@ -152,7 +228,7 @@ async function createApp(options = {}) {
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], styleSrc: ["'self'"], scriptSrc: ["'self'"], imgSrc: ["'self'", 'data:'], connectSrc: ["'self'"], objectSrc: ["'none'"] } } }));
-  app.use(express.json({ limit: '32kb' }));
+  app.use(express.json({ limit: '160kb' }));
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
@@ -204,7 +280,30 @@ async function createApp(options = {}) {
   }
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
   const sessionCookie = (res, raw) => res.cookie('session', raw, { httpOnly: true, secure: production, sameSite: 'strict', maxAge: persistentSessionMs, path: '/' });
-  app.get('/api/config', (req, res) => res.json({ plans, whatsapp }));
+  app.get('/api/config', (req, res) => res.json({ plans, whatsapp, withdrawalWorkingDays }));
+  app.get('/api/public/site', async (req, res) => {
+    const savedSettings = await db.findOne('site_settings', { id: 1 });
+    const settings = publicSiteSettings(savedSettings || {});
+    const [reviews, proofs] = await Promise.all([
+      db.find('customer_reviews', { status: 'published' }, { sort: { created_at: -1 }, limit: 100 }),
+      db.find('payout_proofs', {}, { sort: { paid_at: -1 }, limit: 100 })
+    ]);
+    res.json({
+      settings,
+      faqs: [
+        { question: 'Kya ye safe hai?', answer: settings.faqSafety },
+        { question: 'Payout kitne din mein milta hai?', answer: settings.faqPayout },
+        { question: 'Kitna kama sakte hain?', answer: settings.faqEarnings },
+        { question: 'Joining fee kis cheez ke liye hai?', answer: settings.faqJoiningFee }
+      ],
+      reviews: reviews.map(({ id, rating, comment, created_at }) => ({
+        id, rating, comment, created_at, displayName: 'Verified customer'
+      })),
+      payouts: proofs.map(({ id, amount, paid_at, transaction_id }) => ({
+        id, amount, paid_at, transactionTail: String(transaction_id).slice(-4)
+      }))
+    });
+  });
 
   app.post('/api/login', rateLimit, async (req, res) => {
     const { mobile, password } = req.body;
@@ -349,11 +448,14 @@ async function createApp(options = {}) {
     const submissionByTask = new Map(submissions.map(submission => [submission.task_id, submission]));
     const ledger = await db.find('ledger', { user_id: user.id, kind: { $ne: 'income' } }, { sort: byIdDesc, limit: 100 });
     const withdrawals = await db.find('withdrawals', { user_id: user.id }, { sort: byIdDesc, limit: 100 });
+    const customerReviews = await db.find('customer_reviews', { user_id: user.id });
+    const reviewedWithdrawalIds = new Set(customerReviews.map(review => review.withdrawal_id));
     const referrals = await db.find('users', { referred_by: user.id }, { sort: byIdDesc });
     const webinars = await db.find('webinars', {}, { sort: { starts_at: -1 } });
     const webinarRequests = await db.find('webinar_requests', { user_id: user.id });
     const campaigns = (await db.find('advertiser_campaigns', { status: 'active', ends_at: { $gt: now() } }, { sort: { started_at: -1 } }))
       .map(({ id, business_name, headline, message, link, started_at, ends_at }) => ({ id, business_name, headline, message, link, started_at, ends_at }));
+    const siteSettings = siteSettingsValues(await db.findOne('site_settings', { id: 1 }) || {});
     const requestByWebinar = new Map(webinarRequests.map(request => [request.webinar_id, request]));
     res.json({
       tasks: tasks.map(task => {
@@ -361,11 +463,19 @@ async function createApp(options = {}) {
         return { ...task, submission_id: submission?.id ?? null, status: submission?.status ?? null, note: submission?.note ?? null };
       }),
       ledger: ledger.map(item => ({ kind: item.kind, amount: item.amount / 100, note: item.note, created_at: item.created_at })),
-      withdrawals: withdrawals.map(({ id, amount, method, status, note, created_at }) => ({ id, amount, method, status, note, created_at })),
+      withdrawals: withdrawals.map(({ id, amount, method, status, note, created_at }) => ({
+        id, amount, method, status, note, created_at,
+        review_pending: status === 'paid' && !reviewedWithdrawalIds.has(id)
+      })),
       referrals: referrals.map(({ name, created_at, last_ad_viewed_date }) => ({
         name, created_at, active: last_ad_viewed_date === today()
       })),
       campaigns,
+      training: {
+        description: siteSettings.trainingDescription,
+        guideUrl: siteSettings.trainingGuideUrl,
+        classUrl: siteSettings.trainingClassUrl
+      },
       webinars: webinars.map(webinar => {
         const request = requestByWebinar.get(webinar.id);
         return { id: webinar.id, title: webinar.title, starts_at: webinar.starts_at, link: request?.status === 'approved' ? webinar.link : null, status: request?.status ?? null };
@@ -445,6 +555,26 @@ async function createApp(options = {}) {
     if (!result) return res.status(400).json({ error: 'Insufficient balance.' });
     res.json({ ok: true });
   });
+  app.post('/api/reviews', auth, worker, async (req, res) => {
+    const withdrawalId = Number(req.body.withdrawal_id);
+    const rating = Number(req.body.rating);
+    const comment = typeof req.body.comment === 'string' ? req.body.comment.trim() : '';
+    if (!Number.isSafeInteger(withdrawalId) || withdrawalId < 1 || !Number.isInteger(rating) || rating < 1 || rating > 5 || !text(comment, 1000)) {
+      return res.status(400).json({ error: 'Choose a 1–5 star rating and enter a review up to 1,000 characters.' });
+    }
+    const result = await db.transaction(async tx => {
+      const withdrawal = await tx.findOne('withdrawals', { id: withdrawalId, user_id: req.user.id, status: 'paid' });
+      if (!withdrawal) return 'unpaid';
+      if (await tx.findOne('customer_reviews', { withdrawal_id: withdrawalId })) return 'duplicate';
+      await tx.insert('customer_reviews', {
+        user_id: req.user.id, withdrawal_id: withdrawalId, rating, comment, status: 'published', created_at: now()
+      });
+      return 'created';
+    });
+    if (result === 'unpaid') return res.status(404).json({ error: 'A review can only be submitted after a confirmed payout.' });
+    if (result === 'duplicate') return res.status(409).json({ error: 'A review has already been submitted for this payout.' });
+    res.json({ ok: true });
+  });
   app.post('/api/webinars/:id/request', auth, worker, async (req, res) => {
     const webinarId = Number(req.params.id);
     if (!await db.findOne('webinars', { id: webinarId })) return res.status(404).json({ error: 'Webinar not found.' });
@@ -505,6 +635,16 @@ async function createApp(options = {}) {
     res.json({ ok: true });
   });
 
+  app.post('/api/admin/site-settings', auth, admin, async (req, res) => {
+    const settings = cleanSiteSettings(req.body);
+    if (!settings) return res.status(400).json({ error: 'Check the text lengths, email addresses, and HTTPS social profile links.' });
+    const existing = await db.findOne('site_settings', { id: 1 });
+    const values = { ...settings, updated_at: now(), updated_by: req.user.id };
+    if (existing) await db.updateOne('site_settings', { id: 1 }, { $set: values });
+    else await db.insert('site_settings', { id: 1, ...values });
+    res.json({ ok: true });
+  });
+
   app.get('/api/admin', auth, admin, async (req, res) => {
     const users = await db.find('users', { role: 'worker', deleted_at: { $exists: false } }, { sort: byIdDesc });
     const tasks = await db.find('tasks');
@@ -517,6 +657,9 @@ async function createApp(options = {}) {
     const campaigns = await db.find('advertiser_campaigns', {}, { sort: byIdDesc });
     const ledger = await db.find('ledger', {}, { sort: byIdDesc, limit: 300 });
     const passwordResetRequests = await db.find('password_reset_requests', {}, { sort: byIdDesc, limit: 500 });
+    const siteSettingsRecord = await db.findOne('site_settings', { id: 1 });
+    const customerReviews = await db.find('customer_reviews', {}, { sort: { created_at: -1 }, limit: 500 });
+    const payoutProofs = await db.find('payout_proofs', {}, { sort: { paid_at: -1 }, limit: 500 });
     const chatThreads = await db.find('chat_threads', {}, { sort: { updated_at: -1 } });
     const chats = [];
     for (const thread of chatThreads) {
@@ -583,6 +726,13 @@ async function createApp(options = {}) {
     const ledgerWithRefs = ledger.map(entry => ({ ...entry, mobile: usersById.get(entry.user_id)?.mobile || null, amount: entry.amount / 100 }));
     res.json({
       users: userRows, summary: sums, reviews: reviewCounts, pendingWithdrawals: await db.count('withdrawals', { status: 'pending' }),
+      siteSettings: siteSettingsValues(siteSettingsRecord || {}),
+      customerReviews: customerReviews.map(({ id, user_id, withdrawal_id, rating, comment, created_at, status }) => ({
+        id, user_id, withdrawal_id, rating, comment, created_at, status
+      })),
+      payoutProofs: payoutProofs.map(({ id, amount, paid_at, transaction_id }) => ({
+        id, amount, paid_at, transactionTail: String(transaction_id).slice(-4)
+      })),
       keys: keysWithRefs, tasks: sortedByDate(allTasks, 'date').slice(0, 200),
       submissions: submissionsWithRefs.filter(Boolean), withdrawals: withdrawalsWithRefs, webinars,
       webinarRequests: requestsWithRefs, ledger: ledgerWithRefs, chats,
@@ -702,18 +852,53 @@ async function createApp(options = {}) {
     res.set('Content-Disposition', 'inline').sendFile(path.join(dir, submission.screenshot));
   });
   app.post('/api/admin/withdrawals/:id', auth, admin, async (req, res) => {
-    const { status, note = '' } = req.body;
+    const { status, note = '', transaction_id: transactionId } = req.body;
     if (!['paid', 'rejected'].includes(status) || typeof note !== 'string' || note.length > 500) return res.status(400).json({ error: 'Choose a valid decision and note.' });
+    if (status === 'paid' && (typeof transactionId !== 'string' || !/^[A-Za-z0-9._/-]{6,100}$/.test(transactionId.trim()))) {
+      return res.status(400).json({ error: 'Enter the actual payment transaction ID before marking this withdrawal paid.' });
+    }
+    const transactionHash = status === 'paid' ? hash(transactionId.trim().toLowerCase()) : null;
+    if (transactionHash) {
+      const existingWithdrawal = await db.findOne('withdrawals', { transaction_id_hash: transactionHash });
+      if (existingWithdrawal) {
+        const duplicateStatus = existingWithdrawal.id === Number(req.params.id) ? 400 : 409;
+        return res.status(duplicateStatus).json({ error: 'That payment has already been recorded or the transaction ID is already in use.' });
+      }
+    }
     const result = await db.transaction(async tx => {
       const withdrawal = await tx.findOne('withdrawals', { id: Number(req.params.id), status: 'pending' });
       if (!withdrawal) return false;
       const timestamp = now();
-      await tx.updateOne('withdrawals', { id: withdrawal.id, status: 'pending' }, { $set: { status, note: note.trim(), reviewed_at: timestamp } });
+      const withdrawalValues = { status, note: note.trim(), reviewed_at: timestamp };
+      if (status === 'paid') {
+        withdrawalValues.transaction_id = transactionId.trim();
+        withdrawalValues.transaction_id_hash = transactionHash;
+        withdrawalValues.paid_at = timestamp;
+      }
+      await tx.updateOne('withdrawals', { id: withdrawal.id, status: 'pending' }, { $set: withdrawalValues });
       if (status === 'rejected') await tx.updateOne('users', { id: withdrawal.user_id }, { $inc: { balance: withdrawal.amount } });
-      else await tx.insert('ledger', { user_id: withdrawal.user_id, kind: 'payout', amount: withdrawal.amount * 100, note: `Withdrawal #${withdrawal.id}`, created_at: timestamp });
+      else {
+        await tx.insert('ledger', { user_id: withdrawal.user_id, kind: 'payout', amount: withdrawal.amount * 100, note: `Withdrawal #${withdrawal.id}`, created_at: timestamp });
+        await tx.insert('payout_proofs', {
+          withdrawal_id: withdrawal.id, user_id: withdrawal.user_id, amount: withdrawal.amount,
+          paid_at: timestamp, transaction_id: transactionId.trim(), transaction_id_hash: transactionHash
+        });
+      }
       return true;
     });
     if (!result) return res.status(400).json({ error: 'Request not found or already reviewed.' });
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/customer-reviews/:id/delete', auth, admin, async (req, res) => {
+    const result = await db.updateOne('customer_reviews', { id: Number(req.params.id), status: 'published' }, {
+      $set: { status: 'hidden', removed_at: now(), removed_by: req.user.id }
+    });
+    if (!result.matchedCount) return res.status(404).json({ error: 'Published review not found.' });
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/payout-proofs/:id/delete', auth, admin, async (req, res) => {
+    const result = await db.deleteOne('payout_proofs', { id: Number(req.params.id) });
+    if (!result.deletedCount) return res.status(404).json({ error: 'Payout proof not found.' });
     res.json({ ok: true });
   });
   app.post('/api/admin/users/:id/notice', auth, admin, async (req, res) => {
@@ -857,6 +1042,12 @@ async function createApp(options = {}) {
     const user = record && await db.findOne('users', { id: record.user_id });
     const page = user?.role === 'admin' ? 'index.html' : 'admin.html';
     res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'public', page));
+  });
+  app.get([
+    '/about', '/privacy-policy', '/terms', '/refund-policy', '/grievance-officer',
+    '/faq', '/reviews', '/payouts'
+  ], (req, res) => {
+    res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, 'public', 'site-page.html'));
   });
   app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
   app.use((error, req, res, next) => {

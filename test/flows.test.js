@@ -29,6 +29,8 @@ test('chat answers website questions by intent', () => {
     ['49999 wala plan kitna daily task aur earning hai?', /20 tasks/, /₹1,000\/day/],
     ['999 plan me kitna milega?', /2 tasks/, /₹20\/day/],
     ['withdrawal kaise milega?', /₹1,000/, /Wallet/],
+    ['Payout kitne din mein milta hai?', /7 working days/],
+    ['Joining fee kis cheez ke liye hai?', /PDF guide/, /online training class/, /Task rewards.*alag/],
     ['mera withdrawal kab aaye ga?', /Withdrawal history/, /Pending/],
     ['referral income kitni hai?', /5%/, /0\.5%/],
     ['task kaise submit kare?', /screenshot|Daily tasks|daily tasks/, /admin submission approve|approved/],
@@ -37,6 +39,7 @@ test('chat answers website questions by intent', () => {
     ['Registration key kaise milegi aur plan ke liye key kahan se lenge?', /Contact for Plan/, /WhatsApp/, /thodi der/],
     ['to inke kaise lu ?', /Contact for Plan/, /WhatsApp/, /payment/, /thodi der/],
     ['account inactive kaise hota hai?', /10 consecutive/, /30%/],
+    ['30% renewal kya deactivation fee hai?', /renewal charge/, /alag deactivation penalty nahi/],
     ['webinar ka link kab milega?', /₹99/, /Admin approval/],
     ['advertisement ke liye kya karna hai?', /₹199/, /24 hours/],
     ['balance kahan dikhega?', /available balance|balance/, /Wallet/]
@@ -248,9 +251,63 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post(`/api/admin/webinar-requests/${webinarRequest.id}`, { status: 'approved' }, admin)).status, 200);
   webinar = (await request('/api/worker', { cookie: first })).result.webinars[0];
   assert.equal(webinar.link, 'https://example.com/meeting');
+  const updatedSettings = (await request('/api/admin', { cookie: admin })).result.siteSettings;
+  updatedSettings.founderName = 'Verified Founder';
+  updatedSettings.legalEntity = 'Example Legal Entity';
+  updatedSettings.email = 'support@example.com';
+  updatedSettings.socialInstagram = 'https://instagram.com/example';
+  updatedSettings.trainingGuideUrl = 'https://cdn.example.com/guide.pdf';
+  updatedSettings.trainingClassUrl = 'https://classes.example.com/session';
+  assert.equal((await post('/api/admin/site-settings', updatedSettings)).status, 401);
+  assert.equal((await post('/api/admin/site-settings', null, admin)).status, 400);
+  assert.equal((await post('/api/admin/site-settings', { ...updatedSettings, socialInstagram: 'javascript:alert(1)' }, admin)).status, 400);
+  assert.equal((await post('/api/admin/site-settings', { ...updatedSettings, socialInstagram: 'https://instagram.example/profile' }, admin)).status, 400);
+  assert.equal((await post('/api/admin/site-settings', updatedSettings, admin)).status, 200);
+  const publicSiteResponse = await request('/api/public/site');
+  assert.equal(publicSiteResponse.result.settings.founderName, 'Verified Founder');
+  assert.equal(publicSiteResponse.result.settings.officeAddress, '13 Stamford Road, Singapore 178905');
+  assert.equal(publicSiteResponse.result.settings.trainingGuideUrl, undefined);
+  assert.equal(publicSiteResponse.result.settings.updated_by, undefined);
+  assert.match(publicSiteResponse.result.faqs[1].answer, /7 working days/);
+  assert.match(publicSiteResponse.result.faqs[3].answer, /PDF guide/);
+  const workerTraining = (await request('/api/worker', { cookie: first })).result.training;
+  assert.equal(workerTraining.guideUrl, 'https://cdn.example.com/guide.pdf');
+  assert.equal(workerTraining.classUrl, 'https://classes.example.com/session');
+  for (const route of ['/about', '/privacy-policy', '/terms', '/refund-policy', '/grievance-officer', '/faq', '/reviews', '/payouts']) {
+    const page = await fetch(base + route);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /site-page\.js/);
+  }
+  await db.updateOne('users', { id: firstMe.id }, { $set: { balance: 1000 } });
+  assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
+  const payoutRequest = (await db.find('withdrawals', { user_id: firstMe.id, status: 'pending' }, { sort: { id: -1 } }))[0];
+  assert.equal((await post(`/api/admin/withdrawals/${payoutRequest.id}`, { status: 'paid' }, admin)).status, 400);
+  assert.equal((await post(`/api/admin/withdrawals/${payoutRequest.id}`, { status: 'paid', transaction_id: 'UTR1234567890' }, admin)).status, 200);
+  assert.equal((await post(`/api/admin/withdrawals/${payoutRequest.id}`, { status: 'paid', transaction_id: 'UTR1234567890' }, admin)).status, 400);
+  const workerAfterPayout = (await request('/api/worker', { cookie: first })).result;
+  assert.equal(workerAfterPayout.withdrawals.find(item => item.id === payoutRequest.id).review_pending, true);
+  assert.equal((await post('/api/reviews', { withdrawal_id: payoutRequest.id, rating: 5, comment: 'Payment arrived.' }, first)).status, 200);
+  assert.equal((await post('/api/reviews', { withdrawal_id: payoutRequest.id, rating: 5, comment: 'Duplicate review.' }, first)).status, 409);
+  const publicReview = (await request('/api/public/site')).result.reviews[0];
+  assert.equal(publicReview.comment, 'Payment arrived.');
+  assert.equal(publicReview.user_id, undefined);
+  assert.equal(publicReview.withdrawal_id, undefined);
+  const publicPayout = (await request('/api/public/site')).result.payouts[0];
+  assert.equal(publicPayout.transactionTail, '7890');
+  assert.equal(publicPayout.transaction_id, undefined);
+  assert.equal((await post(`/api/admin/customer-reviews/${publicReview.id}/delete`, {}, admin)).status, 200);
+  assert.equal((await post(`/api/admin/payout-proofs/${publicPayout.id}/delete`, {}, admin)).status, 200);
+  assert.equal((await request('/api/public/site')).result.reviews.length, 0);
+  assert.equal((await request('/api/public/site')).result.payouts.length, 0);
+  assert.equal((await request('/api/worker', { cookie: first })).result.withdrawals.find(item => item.id === payoutRequest.id).review_pending, false);
+  await db.updateOne('users', { id: firstMe.id }, { $set: { balance: 1000 } });
+  assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
+  const duplicatePayoutRequest = (await db.find('withdrawals', { user_id: firstMe.id, status: 'pending' }, { sort: { id: -1 } }))[0];
+  assert.equal((await post(`/api/admin/withdrawals/${duplicatePayoutRequest.id}`, { status: 'paid', transaction_id: 'UTR1234567890' }, admin)).status, 409);
+  assert.equal((await db.findOne('withdrawals', { id: duplicatePayoutRequest.id })).status, 'pending');
   const summary = (await request('/api/admin', { cookie: admin })).result.summary;
   assert.equal(summary.income, 999 + 1999 + 299.7 + 99);
-  assert.equal(summary.payout, 0);
+  assert.equal(summary.payout, 1000);
   const invalidOrigin = await fetch(base + '/api/login', { method: 'POST', headers: { origin: 'https://wrong.example', 'content-type': 'application/json' }, body: '{}' });
   assert.equal(invalidOrigin.status, 403);
   const workerId = firstMe.id;
