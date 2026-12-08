@@ -29,7 +29,7 @@ test('chat answers website questions by intent', () => {
     ['49999 wala plan kitna daily task aur earning hai?', /20 tasks/, /₹1,000\/day/],
     ['999 plan me kitna milega?', /2 tasks/, /₹20\/day/],
     ['withdrawal kaise milega?', /₹1,000/, /Wallet/],
-    ['Payout kitne din mein milta hai?', /7 working days/],
+    ['Payout kitne din mein milta hai?', /2 working days/],
     ['Joining fee kis cheez ke liye hai?', /PDF guide/, /online training class/, /Task rewards.*alag/],
     ['mera withdrawal kab aaye ga?', /Withdrawal history/, /Pending/],
     ['referral income kitni hai?', /5%/, /0\.5%/],
@@ -69,6 +69,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
       setCookie: response.headers.get('set-cookie'), cacheControl: response.headers.get('cache-control')
     };
   }
+  assert.equal((await request('/api/config')).result.withdrawalWorkingDays, 2);
   const post = (url, body, cookie) => request(url, { method: 'POST', body, cookie });
   const configResponse = await request('/api/config');
   assert.equal(configResponse.result.whatsapp, '916269065434');
@@ -255,6 +256,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   updatedSettings.founderName = 'Verified Founder';
   updatedSettings.legalEntity = 'Example Legal Entity';
   updatedSettings.email = 'support@example.com';
+  updatedSettings.faqPayout = 'Approved withdrawal requests are processed within 7 working days.';
   updatedSettings.socialInstagram = 'https://instagram.com/example';
   updatedSettings.trainingGuideUrl = 'https://cdn.example.com/guide.pdf';
   updatedSettings.trainingClassUrl = 'https://classes.example.com/session';
@@ -268,7 +270,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(publicSiteResponse.result.settings.officeAddress, '13 Stamford Road, Singapore 178905');
   assert.equal(publicSiteResponse.result.settings.trainingGuideUrl, undefined);
   assert.equal(publicSiteResponse.result.settings.updated_by, undefined);
-  assert.match(publicSiteResponse.result.faqs[1].answer, /7 working days/);
+  assert.match(publicSiteResponse.result.faqs[1].answer, /2 working days/);
   assert.match(publicSiteResponse.result.faqs[3].answer, /PDF guide/);
   const workerTraining = (await request('/api/worker', { cookie: first })).result.training;
   assert.equal(workerTraining.guideUrl, 'https://cdn.example.com/guide.pdf');

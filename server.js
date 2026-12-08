@@ -10,7 +10,7 @@ const { createMongoStore } = require('./database');
 
 const defaultWhatsAppNumber = '916269065434';
 const persistentSessionMs = 10 * 365 * 86400000;
-const withdrawalWorkingDays = 7;
+const withdrawalWorkingDays = 2;
 const plans = [
   { price: 999, tasks: 2, daily: 20 },
   { price: 1999, tasks: 3, daily: 40 },
@@ -27,7 +27,7 @@ const defaultSiteSettings = {
   socialLinkedin: '', socialX: '', trainingDescription: 'The enrollment fee covers a PDF learning guide and an online training class. Task rewards are separate and are credited only after completed tasks are approved. Task availability and earnings are not guaranteed.',
   trainingGuideUrl: '', trainingClassUrl: '', privacyPolicy: '', terms: '', refundPolicy: '', grievanceProcess: '',
   faqSafety: 'The enrollment fee covers the PDF guide and online training class. Task rewards are separate and credited only after completed tasks are approved; task availability and earnings are not guaranteed. Review the published policies before joining, and never share your password, OTP or payment PIN.',
-  faqPayout: 'Approved withdrawal requests are processed within 7 working days. The minimum withdrawal request is ₹1,000. Keep your UPI or bank details accurate and check the Wallet for status.',
+  faqPayout: `Approved withdrawal requests are processed within ${withdrawalWorkingDays} working days. The minimum withdrawal request is ₹1,000. Keep your UPI or bank details accurate and check the Wallet for status.`,
   faqEarnings: 'Published plan limits range from up to ₹20/day on the ₹999 plan to up to ₹1,000/day on the ₹49,999 plan. These are maximums, not guaranteed income: only approved tasks are credited and task availability can vary.',
   faqJoiningFee: 'The joining fee pays for the learning package: a PDF guide and an online training class. Task rewards are separate and are credited only after you complete assigned tasks and they are approved. The fee does not guarantee tasks or income.'
 };
@@ -80,6 +80,7 @@ function siteSettingsValues(record = {}) {
   for (const field of Object.keys(siteSettingLimits)) {
     if (typeof record[field] === 'string') values[field] = record[field];
   }
+  values.faqPayout = values.faqPayout.replace(/\b\d+\s+working days\b/gi, `${withdrawalWorkingDays} working days`);
   return values;
 }
 function publicSiteSettings(record = {}) {
@@ -134,24 +135,24 @@ function chatAnswer(message) {
   }
 
   if (/(^|[^0-9])49999([^0-9]|$)/.test(lower))
-    return '₹49,999 plan me daily 20 tasks milte hain aur maximum earning ₹1,000/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
+    return `₹49,999 plan me daily 20 tasks milte hain aur maximum earning ₹1,000/day hoti hai. Approved withdrawal requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
   if (/(^|[^0-9])19999([^0-9]|$)/.test(lower))
-    return '₹19,999 plan me daily 10 tasks milte hain aur maximum earning ₹400/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
+    return `₹19,999 plan me daily 10 tasks milte hain aur maximum earning ₹400/day hoti hai. Approved withdrawal requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
   if (/(^|[^0-9])9999([^0-9]|$)/.test(lower))
-    return '₹9,999 plan me daily 7 tasks milte hain aur maximum earning ₹200/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
+    return `₹9,999 plan me daily 7 tasks milte hain aur maximum earning ₹200/day hoti hai. Approved withdrawal requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
   if (/(^|[^0-9])4999([^0-9]|$)/.test(lower))
-    return '₹4,999 plan me daily 5 tasks milte hain aur maximum earning ₹100/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
+    return `₹4,999 plan me daily 5 tasks milte hain aur maximum earning ₹100/day hoti hai. Approved withdrawal requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
   if (/(^|[^0-9])1999([^0-9]|$)/.test(lower))
-    return '₹1,999 plan me daily 3 tasks milte hain aur maximum earning ₹40/day hoti hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
+    return `₹1,999 plan me daily 3 tasks milte hain aur maximum earning ₹40/day hoti hai. Approved withdrawal requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
   if (/(^|[^0-9])999([^0-9]|$)/.test(lower))
-    return '₹999 plan me daily 2 tasks milte hain aur maximum earning ₹20/day hoti hai. ₹999 plan me har task ₹10 tak ho sakta hai aur approved withdrawal requests 7 working days ke andar process hoti hain.';
+    return `₹999 plan me daily 2 tasks milte hain aur maximum earning ₹20/day hoti hai. ₹999 plan me har task ₹10 tak ho sakta hai aur approved withdrawal requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
 
   if (/nice (website|app)|good (website|app)|great (website|app)|bahut (badhiya|accha|achha)|website (mast|badiya|accha|achha|sundar)/.test(lower))
     return 'Website pasand karne ke liye thank you. Agar plans, tasks, earning, withdrawal ya referral me koi help chahiye, woh pooch sakte hain.';
   if (/mera withdrawal|withdrawal (aa|mil|received|status)|paisa (aa|mil)|payment (aa|mil)|payout (aa|mil|status)/.test(lower))
     return 'Aapke withdrawal ka status Wallet section ki Withdrawal history me dikhega. Pending matlab review me hai, Paid matlab payment mark kiya gaya hai, aur Rejected matlab amount balance me wapas aa gaya hai.';
   if (/minimum withdraw|min withdrawal|withdraw|payout|paisa nikal|payment kaise/.test(lower))
-    return 'Minimum withdrawal ₹1,000 hai. Wallet me UPI ya bank details daalkar request bhejein. Request bhejte hi amount balance se reserve hota hai aur decline hone par wapas aa jata hai. Approved requests 7 working days ke andar process hoti hain.';
+    return `Minimum withdrawal ₹1,000 hai. Wallet me UPI ya bank details daalkar request bhejein. Request bhejte hi amount balance se reserve hota hai aur decline hone par wapas aa jata hai. Approved requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
   if (/balance|available amount|earnings|earning history|kitna paisa|mera amount/.test(lower))
     return 'Aapka available balance worker dashboard aur Wallet section me dikhta hai. Approved task reward aur referral commission balance me credit hote hain. Withdrawal reserved hone par balance se minus ho jata hai.';
   if (/referral|referal|refer code|commission/.test(lower))
@@ -175,7 +176,7 @@ function chatAnswer(message) {
   if (/block|deleted account|remove account|session|logout|logged/.test(lower))
     return 'Admin worker ko block ya remove kar sakta hai. Blocked/deleted account ki current sessions revoke hoti hain. Financial aur task history safe rakhi ja sakti hai.';
   if (/plan|price|fees|fee|package|rate/.test(lower))
-    return 'Plans ₹999, ₹1,999, ₹4,999, ₹9,999, ₹19,999 aur ₹49,999 hain. Daily task count aur maximum earning limit plan ke hisaab se alag hai. Approved withdrawal requests 7 working days ke andar process hoti hain.';
+    return `Plans ₹999, ₹1,999, ₹4,999, ₹9,999, ₹19,999 aur ₹49,999 hain. Daily task count aur maximum earning limit plan ke hisaab se alag hai. Approved withdrawal requests ${withdrawalWorkingDays} working days ke andar process hoti hain.`;
   if (/hello|hi|namaste|namaskar|hey|hii|hlo|sup/.test(lower))
     return 'Namaste! Main plans, registration, tasks, earnings, withdrawal, referral, password reset, webinar aur advertising ke baare me jaankari de sakta hoon.';
   if (/thank|thanks|dhanyavad|shukriya/.test(lower))
