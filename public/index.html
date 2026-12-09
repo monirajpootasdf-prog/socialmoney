@@ -12,7 +12,7 @@
 <body class="app-loading">
   <header class="topbar" id="site-header">
     <a class="brand" href="/"><img class="brand-logo" src="/logo.png" alt="Social Money Nest - Complete tasks, earn rewards, grow your income"></a>
-    <nav><a href="#how">How It Works</a><a href="#plans">Plans</a><button class="nav-login" data-open="login">Customer Login <span>↗</span></button><button class="nav-advertiser" data-open="advertiser-login">Advertise With Us</button></nav>
+    <nav><a href="#how">How It Works</a><a href="#plans">Plans</a><button class="nav-coins" data-open="coins">Coins · ₹21</button><button class="nav-login" data-open="login">Customer Login <span>↗</span></button><button class="nav-advertiser" data-open="advertiser-login">Advertise With Us</button></nav>
   </header>
   <div id="app-loading" role="status" aria-live="polite"><span id="app-loading-message">Checking your session…</span><button id="retry-app" class="button light" type="button" hidden>Try again</button></div>
   <main id="app">
@@ -117,25 +117,44 @@
         <div class="plan-grid" id="plan-cards"></div>
         <p class="fineprint">The plan fee covers the learning package (PDF guide and online class); it is separate from task rewards. Displayed daily earnings are maximum plan limits, not guaranteed income. Rewards require approved tasks and task availability may vary. If no task is approved for 10 consecutive days, the account may become inactive; optional reactivation costs 30% of the plan price as a renewal charge, not a separate deactivation penalty. Approved withdrawal requests are processed within 2 working days.</p>
       </section>
+      <section class="section how-section" id="job-opportunities">
+        <div class="wrap">
+          <div class="eyebrow">03 / MEMBER JOBS</div>
+          <h2>Job opportunities for plan members</h2>
+          <p>Each listing shows its eligible plan, payment amount, and whether payment is monthly or after the work is completed.</p>
+          <div id="public-jobs-list" class="job-list" aria-live="polite"><p class="fineprint">Loading current opportunities…</p></div>
+          <p class="fineprint">Jobs are opportunities, not guaranteed placements or income. Applying requires login to a member account on the listed plan. The posted payment schedule applies to the described work and agreed terms.</p>
+        </div>
+      </section>
+      <section class="section how-section" id="coins-info">
+        <div class="wrap">
+          <div class="eyebrow">04 / MEMBER COINS</div>
+          <h2>What coins do — and don’t do</h2>
+          <p>Current rate: <strong id="coin-current-price">₹21</strong> per coin · Today’s change: <strong id="coin-price-daily-change">₹0 (0%)</strong>.</p>
+          <div class="steps">
+            <article><span>01</span><h3>Who can buy and how?</h3><p>Registered members can buy coins. Ask the administrator for payment instructions; after payment is confirmed, they issue a one-time key at the current rate. You can also convert available Main Wallet funds into coins at the current rate.</p></article>
+            <article><span>02</span><h3>Can I sell coins?</h3><p>Yes. Sell coins from Dashboard → Coins at the current rate set by the administrator. Sale proceeds are credited to your Main Wallet.</p></article>
+            <article><span>03</span><h3>Can the rate change?</h3><p>The rate may go up or down. Purchases and sales do not automatically change it, and price changes are not guaranteed to continue in either direction.</p></article>
+          </div>
+          <p class="fineprint">Coins cannot be withdrawn directly. Sale proceeds in your Main Wallet follow the existing withdrawal rules: minimum ₹1,000 via UPI or bank.</p>
+          <button class="button primary" data-open="login">Login to your member account</button>
+        </div>
+      </section>
       <!-- Stats Section -->
       <section class="stats-section">
         <div class="wrap">
           <div class="stats-grid">
             <div class="stat-card">
-              <div class="stat-number">Clear</div>
-              <div class="stat-label">Plan limits shown</div>
+              <div class="stat-number">2K+</div>
+              <div class="stat-label">Users</div>
             </div>
             <div class="stat-card">
-              <div class="stat-number">Task</div>
-              <div class="stat-label">Rewards need approval</div>
+              <div class="stat-number">98%</div>
+              <div class="stat-label">Satisfaction</div>
             </div>
             <div class="stat-card">
-              <div class="stat-number">2</div>
-              <div class="stat-label">Working-day payout processing</div>
-            </div>
-            <div class="stat-card">
-              <div class="stat-number">Real</div>
-              <div class="stat-label">Payout-linked reviews</div>
+              <div class="stat-number">24/7</div>
+              <div class="stat-label">Support</div>
             </div>
           </div>
         </div>
@@ -159,7 +178,7 @@
     <div class="modal-head"><div><div class="eyebrow">ADVERTISER PORTAL</div><h2>Grow Your Reach</h2></div><button class="icon-button" id="close-advertiser-login" aria-label="Close">×</button></div>
     <div class="auth-tabs"><button id="advertiser-login-tab" class="selected">Login</button><button id="advertiser-register-tab">Register</button></div>
     <form id="advertiser-login-form" class="form"><label>Email or Business Name<input name="email" required placeholder="Enter email or business name"></label><label>Password<input name="password" type="password" required placeholder="Enter your password"></label><button class="button primary full">Login ↗</button></form>
-    <form id="advertiser-register-form" class="form hidden"><label>Business Name<input name="business_name" maxlength="100" required></label><label>Email Address<input name="email" type="email" required></label><label>Contact Number<input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Unique Advertiser Key<input name="adv_key" required placeholder="Provided by Social Money Nest admin"></label><label>Create password<input name="password" type="password" minlength="8" maxlength="200" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^A-Za-z0-9 ]).{8,200}" title="Use at least 8 characters with uppercase, lowercase, a number, and a symbol." required></label><button class="button primary full">Create Account ↗</button><p class="fineprint">Use your one-time advertiser key to create an account. Submit an ad request for ₹199 per 24 hours.</p></form>
+    <form id="advertiser-register-form" class="form hidden"><label>Business Name<input name="business_name" maxlength="100" required></label><label>Email Address<input name="email" type="email" required></label><label>Contact Number<input name="phone" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required></label><label>Create password<input name="password" type="password" minlength="8" maxlength="200" pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])(?=.*[^A-Za-z0-9 ]).{8,200}" title="Use at least 8 characters with uppercase, lowercase, a number, and a symbol." required></label><button class="button primary full">Create free account ↗</button><p class="fineprint">Advertiser ID is free. Add balance after login to run ads; each approved ad costs ₹199 for 24 hours.</p></form>
     <div id="advertiser-error" class="error" role="alert"></div>
   </dialog>
   <dialog id="notice-dialog"><div class="modal-head"><div><div class="eyebrow">Message For You</div><h2>Important Notice</h2></div><button class="icon-button" id="close-notice" aria-label="Close">×</button></div><p id="notice-text"></p><button class="button primary" id="notice-ok">I Understand</button></dialog>

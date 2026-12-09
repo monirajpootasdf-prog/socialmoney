@@ -5,8 +5,11 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 const money = value => `₹${Number(value).toLocaleString('en-IN')}`;
 const date = value => value ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '—';
 const shortDate = value => value ? new Date(value).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }) : '—';
-const badge = value => `<span class="badge ${esc(value)}">${esc(({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected', paid: 'Paid', expired: 'Inactive', blocked: 'Blocked', verified: 'Verified', active: 'Active' })[value] || value)}</span>`;
+const badge = value => `<span class="badge ${esc(value)}">${esc(({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected', paid: 'Paid', expired: 'Inactive', blocked: 'Blocked', verified: 'Verified', active: 'Active', open: 'Open', closed: 'Closed', applied: 'Applied', reviewing: 'Reviewing', selected: 'Selected' })[value] || value)}</span>`;
 let config, me, data, tab = 'overview';
+let publicJobs = [];
+let publicJobsLoadError = '';
+let pendingJobsTabAfterLogin = false;
 let toastTimer;
 let publicChatTimer;
 let adminChatTimer;
@@ -60,6 +63,27 @@ function openAdvertiserAuth(mode) {
 function renderPlans() {
   $('#plan-cards').innerHTML = config.plans.map((p, i) => `<article class="plan-card ${i === 3 || i === 4 ? 'featured' : ''}"><div class="plan-num">PLAN 0${i + 1}${i === 3 || i === 4 ? ' · POPULAR' : ''}</div><div class="plan-price">${money(p.price)}</div><span class="plan-label">Course + training fee</span><div class="plan-divider"></div><div class="plan-detail"><span>Daily Tasks</span><strong>${p.tasks} tasks</strong></div><div class="plan-detail"><span>Maximum task rewards</span><strong>Up to ${money(p.daily)}/day</strong></div><div class="plan-detail"><span>Withdrawal</span><strong>Within ${config.withdrawalWorkingDays} working days</strong></div>${contact('Contact for Plan', `Hello, I want ${money(p.price)} plan information.`, 'button primary')}</article>`).join('');
 }
+function jobPaymentLabel(job) {
+  return job.payment_timing === 'monthly'
+    ? `${money(job.pay_amount)} per month`
+    : `${money(job.pay_amount)} after completion`;
+}
+function jobPaymentTimingLabel(job) {
+  return `${jobPaymentLabel(job)} · ${job.payment_timing === 'monthly' ? 'Monthly' : 'On completion'}`;
+}
+function publicJobCard(job) {
+  return `<article class="job-card"><div class="eyebrow">Eligible plan · ${money(job.plan)}</div><h3>${esc(job.title)}</h3><p>${esc(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div><button class="button primary" data-public-job-apply="${job.id}">Apply after login</button></article>`;
+}
+function renderPublicJobs() {
+  const container = $('#public-jobs-list');
+  if (!container) return;
+  if (publicJobsLoadError) container.innerHTML = `<p class="error">Job opportunities could not be loaded. Please refresh the page to try again.</p>`;
+  else if (!publicJobs.length) container.innerHTML = empty('No job opportunities are currently posted. Please check back later.');
+  else container.innerHTML = publicJobs.map(publicJobCard).join('');
+}
+function workerJobsView() {
+  return `<div class="panel"><h3>Opportunities for your ${money(me.plan)} plan</h3><p class="fineprint">Apply once to a job that matches your plan. Selection and earnings are not guaranteed; payment follows the schedule posted for the described work.</p><div class="job-list">${data.jobs.length ? data.jobs.map(job => `<article class="job-card"><div class="eyebrow">${money(job.plan)} plan · ${badge(job.status)}</div><h3>${esc(job.title)}</h3><p>${esc(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div>${job.application ? `<p>Your application: ${badge(job.application.status)}</p>` : job.status === 'open' ? `<button class="button primary" data-action="apply-job" data-id="${job.id}">Apply for this job</button>` : '<p class="fineprint">Applications are closed.</p>'}</article>`).join('') : empty('There are no opportunities for your plan right now.')}</div></div>`;
+}
 function stat(label, value) { return `<div class="stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`; }
 function empty(message = 'No information available yet.') { return `<p class="fineprint">${esc(message)}</p>`; }
 function table(headers, rows) {
@@ -69,6 +93,29 @@ function table(headers, rows) {
 function planOptions() { return config.plans.map(p => `<option value="${p.price}">${money(p.price)}</option>`).join(''); }
 function payoutReviewForm(withdrawal) {
   return `<form class="review-request" data-form="customer-review" data-withdrawal-id="${withdrawal.id}"><strong>How was your payout of ${money(withdrawal.amount)}?</strong><p class="fineprint">Your review will be public under “Verified customer”; your name and account details will not be shown.</p><label>Rating<select name="rating" required><option value="">Choose 1–5 stars</option><option value="5">5 — Excellent</option><option value="4">4 — Good</option><option value="3">3 — Okay</option><option value="2">2 — Poor</option><option value="1">1 — Very poor</option></select></label><label>Your review<textarea name="comment" maxlength="1000" required placeholder="Share honest feedback about this payout"></textarea></label><button class="button primary">Submit rating and review</button></form>`;
+}
+function customerReviewCard(withdrawal) {
+  if (!withdrawal.review) return '';
+  return `<div class="panel"><h3>Your payout review</h3><p><strong>${withdrawal.review.rating} / 5</strong> — ${esc(withdrawal.review.comment)}</p><div class="inline"><button class="button light" data-action="edit-my-review" data-id="${withdrawal.review.id}" data-rating="${withdrawal.review.rating}" data-comment="${esc(withdrawal.review.comment)}">Edit review</button><button class="button light" data-action="delete-my-review" data-id="${withdrawal.review.id}">Delete review</button></div></div>`;
+}
+function coinDashboard() {
+  const transactionTypes = {
+    'purchase-key': 'Purchase key redeemed',
+    'wallet-conversion': 'Wallet converted to coins',
+    'coin-sale': 'Coins sold to Main Wallet',
+    'game-entry': 'Legacy activity'
+  };
+  const dailyChange = data.coinPriceInfo.dailyChange;
+  const dailyChangePercent = data.coinPriceInfo.dailyChangePercent;
+  const dailyChangeLabel = `${dailyChange > 0 ? '+' : ''}${money(dailyChange)} (${dailyChangePercent > 0 ? '+' : ''}${dailyChangePercent}%)`;
+  return `<div class="stats">${stat('Coins available', data.coins.balance)}${stat('Current coin value', `${money(config.coinPrice)} / coin`)}${stat('Estimated coin balance value', money(data.coins.balance * config.coinPrice))}${stat("Today's price change", dailyChangeLabel)}</div>
+    <div class="panel"><p class="fineprint">The coin price can go up or down; buying and selling do not automatically change it. Coins can be sold at the current rate into your Main Wallet. Purchase keys use the price confirmed when the key is issued, while wallet conversions and sales use the current rate.</p></div>
+    <div class="columns"><div class="panel"><h3>Redeem a coin purchase key</h3><p class="fineprint">Ask the administrator for payment instructions. After payment is confirmed, they issue a one-time key at the current rate; redeem it here.</p>${contact('Ask about coin keys', `Hello, I am member ${me.mobile} and want to buy coins at the current price of ${money(config.coinPrice)} per coin.`)}<form class="form" data-form="coin-redeem"><label>One-time purchase key<input name="key" maxlength="100" required></label><button class="button primary">Add coins</button></form></div>
+    <div class="panel"><h3>Convert wallet balance to coins</h3><p class="fineprint">1 coin costs ${money(config.coinPrice)} at the current rate. Coins can later be sold at the current rate into your Main Wallet.</p><div class="wallet-balance"><span>Available wallet balance</span><strong>${money(me.balance)}</strong></div><form class="form" data-form="coin-convert"><label>Number of coins<input type="number" name="coins" min="1" max="10000" step="1" required></label><button class="button primary">Convert wallet balance</button></form></div></div>
+    <div class="columns"><div class="panel"><h3>Sell coins</h3><p class="fineprint">Coins are credited to your Main Wallet at the current rate of ${money(config.coinPrice)} per coin. Main Wallet withdrawal rules still apply.</p><form class="form" data-form="coin-sell"><label>Number of coins<input type="number" name="coins" min="1" max="${Math.min(data.coins.balance, 10000)}" step="1" required></label><button class="button primary" ${data.coins.balance < 1 ? 'disabled' : ''}>Sell coins to Main Wallet</button></form></div><div class="panel"><h3>Coin activity</h3>${table(['Date','Activity','Coin change','Transaction value'], data.coins.transactions.map(item => [
+      esc(date(item.created_at)), esc(transactionTypes[item.type] || item.type),
+      `${item.coins > 0 ? '+' : ''}${esc(item.coins)}`, item.amount ? esc(money(item.amount)) : '—'
+    ]))}</div></div>`;
 }
 function formsAccount() {
   const newPasswordField = me.role === 'worker'
@@ -80,11 +127,14 @@ function workerView() {
   const p = config.plans.find(x => x.price === me.plan);
   if (tab === 'overview') return `<div class="stats">${stat('Available balance', money(me.balance))}${stat('Your plan', money(me.plan))}${stat("Today's tasks", `${data.tasks.length} / ${p.tasks}`)}${stat('Withdrawal processing', `Within ${config.withdrawalWorkingDays} working days`)}</div>
     ${data.withdrawals.filter(w => w.review_pending).map(payoutReviewForm).join('')}
+    ${data.withdrawals.filter(w => w.review).map(customerReviewCard).join('')}
     ${me.expired ? `<div class="alert">Your account is inactive. Reactivation is optional and costs ${money(me.plan * 30 / 100)} (30% of your plan price). This is a renewal charge, not a separate deactivation penalty.<div class="inline">${contact('Contact on WhatsApp', `I want information about optional account renewal for mobile ${me.mobile}.`)}</div><form class="inline" data-form="renew"><input name="key" placeholder="Renewal key" required><button class="button primary">Renew account</button></form></div>` : ''}
     <div class="columns"><div class="panel"><h3>Today's tasks</h3>${data.tasks.length ? data.tasks.map(t => `<div class="item"><div class="item-head"><div><h4>${esc(t.title)}</h4><p>${esc(t.instructions)}</p><span class="list-meta">${money(t.reward)} ${t.screenshot ? ' · Screenshot required' : ''}</span></div>${t.status ? badge(t.status) : ''}</div>${t.link ? `<p><a class="button light" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open task</a></p>` : ''}${t.note ? `<p>Admin: ${esc(t.note)}</p>` : ''}${!t.status && !me.expired ? `<form class="inline" data-form="task" data-id="${t.id}" enctype="multipart/form-data">${t.screenshot ? '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" required>' : '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" aria-label="Optional screenshot">'}<button class="button primary">Submit</button></form>` : ''}</div>`).join('') : empty("No tasks are available today.")}</div>
     <div class="panel"><h3>Your referral code</h3><p>Share this code when someone registers. You receive 5% of their plan fee directly. If your referral refers someone else, you receive 0.5% of that plan fee, rounded to the nearest rupee.</p><div class="key-result">${esc(me.referral_code)}</div><p class="fineprint">${data.referrals.length} direct team members · Daily status is based on viewing an ad today.</p>${table(['Team member','Joining date','Daily ad status'], data.referrals.map(member => [esc(member.name), esc(shortDate(member.created_at)), `<span class="badge ${member.active ? 'approved' : 'expired'}">${member.active ? 'Active' : 'Inactive'}</span>`]))}</div></div>
     ${data.campaigns.length ? `<div class="panel"><h3>Sponsored ads</h3><p class="fineprint">Viewing an ad marks you active for today.</p>${data.campaigns.map(ad => `<article class="campaign-card" data-campaign-id="${ad.id}"><span class="eyebrow">Sponsored · ${esc(ad.business_name)}</span><h3>${esc(ad.headline)}</h3><p>${esc(ad.message)}</p><a class="button light" href="${esc(ad.link)}" target="_blank" rel="noopener noreferrer">View offer ↗</a></article>`).join('')}</div>` : ''}`;
-  if (tab === 'wallet') return `<div class="columns"><div class="panel"><h3>Withdrawal request</h3><div class="wallet-balance"><span>Available balance</span><strong>${money(me.balance)}</strong></div><p class="fineprint">Minimum withdrawal: ₹1,000. The amount is reserved from your balance when you request it and returned if the request is declined. Approved requests are processed within ${config.withdrawalWorkingDays} working days.</p><form class="form" data-form="withdraw"><label>Amount (₹)<input type="number" min="1000" step="1" name="amount" required></label><label>Method<select name="method"><option value="UPI">UPI</option><option value="bank">Bank account</option></select></label><label>UPI ID or account number, IFSC, and account name<textarea name="details" maxlength="300" required></textarea></label><button class="button primary">Submit request</button></form></div><div class="panel"><h3>Withdrawal history</h3>${table(['Date','Amount','Status','Note'], data.withdrawals.map(w => [esc(date(w.created_at)), esc(money(w.amount)), badge(w.status), esc(w.note || '—')]))}</div></div>${data.withdrawals.filter(w => w.review_pending).map(payoutReviewForm).join('')}<div class="panel"><h3>Earnings history</h3>${table(['Date','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)), esc(l.kind), esc(money(l.amount)), esc(l.note)]))}</div>`;
+  if (tab === 'wallet') return `<div class="columns"><div class="panel"><h3>Withdrawal request</h3><div class="wallet-balance"><span>Available balance</span><strong>${money(me.balance)}</strong></div><p class="fineprint">Minimum withdrawal: ₹1,000. The amount is reserved from your balance when you request it and returned if the request is declined. Approved requests are processed within ${config.withdrawalWorkingDays} working days.</p><form class="form" data-form="withdraw"><label>Amount (₹)<input type="number" min="1000" step="1" name="amount" required></label><label>Method<select name="method"><option value="UPI">UPI</option><option value="bank">Bank account</option></select></label><label>UPI ID or account number, IFSC, and account name<textarea name="details" maxlength="300" required></textarea></label><button class="button primary">Submit request</button></form></div><div class="panel"><h3>Withdrawal history</h3>${table(['Date','Amount','Status','Note'], data.withdrawals.map(w => [esc(date(w.created_at)), esc(money(w.amount)), badge(w.status), esc(w.note || '—')]))}</div></div>${data.withdrawals.filter(w => w.review_pending).map(payoutReviewForm).join('')}${data.withdrawals.filter(w => w.review).map(customerReviewCard).join('')}<div class="panel"><h3>Earnings history</h3>${table(['Date','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)), esc(l.kind), esc(money(l.amount)), esc(l.note)]))}</div>`;
+  if (tab === 'coins') return coinDashboard();
+  if (tab === 'jobs') return workerJobsView();
   if (tab === 'learning') return `<div class="panel"><h3>Your learning materials</h3><p class="fineprint">${esc(data.training.description)}</p><div class="inline">${data.training.guideUrl ? `<a class="button light" href="${esc(data.training.guideUrl)}" target="_blank" rel="noopener noreferrer">Open PDF guide ↗</a>` : ''}${data.training.classUrl ? `<a class="button primary" href="${esc(data.training.classUrl)}" target="_blank" rel="noopener noreferrer">Join online class ↗</a>` : ''}</div>${!data.training.guideUrl && !data.training.classUrl ? '<p class="fineprint">Training links will appear here when the administrator adds them.</p>' : ''}</div>`;
   if (tab === 'webinars') return `<div class="panel"><h3>Webinars · ₹99</h3><p class="fineprint">Pay via WhatsApp first, then submit a request. The link will be available after the admin confirms payment.</p>${contact('Contact us to pay', `I want to pay ₹99 for a webinar. Mobile: ${me.mobile}`)}${data.webinars.length ? data.webinars.map(w => `<div class="item"><div class="item-head"><div><h4>${esc(w.title)}</h4><span class="list-meta">${esc(date(w.starts_at))}</span></div>${w.status ? badge(w.status) : ''}</div><div class="inline">${w.link ? `<a class="button primary" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">Open webinar ↗</a>` : !w.status ? `<button class="button light" data-action="webinar-request" data-id="${w.id}">Request payment confirmation</button>` : ''}</div></div>`).join('') : empty()}</div>`;
   return formsAccount();
@@ -102,10 +152,17 @@ function adminView() {
     const reviewed = r.total - r.pending;
     return `<div class="stats">${stat('Total workers', data.users.length)}${stat('Total income', money(s.income))}${stat('Total payouts', money(s.payout))}${stat('Pending tasks', r.pending)}${stat("Today's income / payouts", `${money(s.income_today)} / ${money(s.payout_today)}`)}${stat("Today's task rewards", money(s.task_rewards_today))}${stat('This month income / payouts', `${money(s.income_month)} / ${money(s.payout_month)}`)}${stat('Approval rate', reviewed ? `${Math.round(r.approved / reviewed * 100)}%` : '—')}${stat('Pending withdrawals', data.pendingWithdrawals)}</div><div class="panel"><h3>Worker activity today</h3>${table(['Name / mobile','Plan','Submitted today','Status','Actions'], data.users.map(u => [esc(`${u.name} · ${u.mobile}`), esc(money(u.plan)), esc(u.submitted_today ? `${u.submitted_today} tasks` : 'No tasks'), u.blocked ? badge('blocked') : u.expired ? badge('expired') : badge('Active'), `<div class="inline"><button class="button light" data-action="toggle-user-block" data-id="${u.id}" data-blocked="${u.blocked ? 'true' : 'false'}">${u.blocked ? 'Unblock' : 'Block'}</button><button class="button light" data-action="delete-user" data-id="${u.id}">Delete</button></div>`]))}</div>`;
   }
-  if (tab === 'keys') return `<div class="columns"><div class="panel"><h3>Generate registration keys</h3><p class="fineprint">Confirm the course and training payment before issuing a key. The plan fee covers the PDF guide and online class; task rewards are separate and only credited after approved work. Add the actual learning links under Website, policies &amp; reviews.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="registration"><label>Plan<select name="plan">${planOptions()}</select></label><label>Number of keys (1–100)<input type="number" name="count" min="1" max="100" value="1" required></label><button class="button primary">Generate keys</button></form></div><div class="panel"><h3>Generate renewal key</h3><p class="fineprint">For inactive accounts only. The fee is 30% of the worker's plan.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="renewal"><label>Worker mobile number<input name="mobile" pattern="[0-9]{10}" required></label><button class="button primary">Generate renewal key</button></form></div><div class="panel"><h3>Generate advertiser keys</h3><p class="fineprint">Create one-time keys for businesses to register an advertiser account.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="advertiser"><label>Number of keys (1–100)<input type="number" name="count" min="1" max="100" value="1" required></label><button class="button primary">Generate advertiser keys</button></form></div></div><div id="key-result"></div><div class="panel"><h3>Key history</h3><p class="fineprint">Generated and used keys are listed here. Older keys created before key history was added cannot be recovered.</p>${table(['Key','Type','Plan','Status','Created','Used','Worker'], data.keys.map(k => [esc(k.key || 'Unavailable (legacy key)'), esc(k.kind), esc(k.plan ? money(k.plan) : '—'), k.used_at ? 'Used' : 'Available', esc(date(k.created_at)), esc(k.used_at ? date(k.used_at) : '—'), esc(k.name ? `${k.name} · ${k.mobile}` : k.mobile || '—')]))}</div>`;
-  if (tab === 'advertisers') return `<div class="panel"><h3>Advertiser accounts</h3>${table(['Business','Email','Phone','Status','Joined','Action'], data.advertisers.map(advertiser => [esc(advertiser.business_name), esc(advertiser.email), esc(advertiser.phone), badge(advertiser.status), esc(date(advertiser.created_at)), `<button class="button light" data-action="advertiser-status" data-status="${advertiser.status === 'blocked' ? 'verified' : 'blocked'}" data-id="${advertiser.id}">${advertiser.status === 'blocked' ? 'Unblock' : 'Block'}</button>`]))}</div><div class="panel"><h3>Ad requests · ₹199 / 24 hours</h3><p class="fineprint">Confirm the ₹199 payment before activating. Active ads appear on worker dashboards for 24 hours.</p>${table(['Business','Ad','Status','Created','Action'], data.campaigns.map(campaign => {
+  if (tab === 'jobs') return `<div class="panel"><h3 id="job-form-title">Post a member job opportunity</h3><p class="fineprint">Set the eligible paid plan, payment amount, and whether payment is monthly or after completion. Applying does not guarantee selection or income; agree the work and payment terms with the selected member.</p><form class="form form-grid" id="admin-job-form" data-form="job"><label class="wide">Job title<input name="title" maxlength="120" required></label><label class="wide">Work and eligibility details<textarea name="description" maxlength="3000" required></textarea></label><label>Required plan<select name="plan">${planOptions()}</select></label><label>Payment amount (₹)<input type="number" name="pay_amount" min="1" max="10000000" step="1" required></label><label>Payment schedule<select name="payment_timing"><option value="monthly">Monthly</option><option value="completion">After work is completed</option></select></label><div class="inline wide"><button class="button primary" id="job-form-submit">Publish job</button><button class="button light hidden" id="cancel-job-edit" type="button" data-action="cancel-job-edit">Cancel edit</button></div></form></div><div class="panel"><h3>Posted opportunities</h3><p class="fineprint">Closing a job stops new applications; existing applications remain in the admin history.</p>${table(['Job','Eligible plan','Payment','Status','Actions'], data.jobs.map(job => [esc(job.title), esc(money(job.plan)), esc(jobPaymentTimingLabel(job)), badge(job.status), `<div class="inline"><button class="button light" data-action="edit-job" data-id="${job.id}">Edit</button><button class="button light" data-action="job-status" data-status="${job.status === 'open' ? 'closed' : 'open'}" data-id="${job.id}">${job.status === 'open' ? 'Close applications' : 'Reopen'}</button></div>`]))}</div><div class="panel"><h3>Job applications</h3>${table(['Job','Member','Plan','Posted payment','Applied','Status','Review'], data.jobApplications.map(application => [esc(application.job_title), esc(`${application.name} · ${application.mobile}`), esc(money(application.plan)), esc(jobPaymentTimingLabel(application)), esc(date(application.created_at)), badge(application.status), application.status === 'rejected' ? '—' : `<div class="inline">${application.status === 'applied' ? `<button class="button light" data-action="job-application-status" data-status="reviewing" data-id="${application.id}">Reviewing</button>` : ''}${application.status !== 'selected' ? `<button class="button primary" data-action="job-application-status" data-status="selected" data-id="${application.id}">Select</button>` : ''}<button class="button light" data-action="job-application-status" data-status="rejected" data-id="${application.id}">Reject</button></div>`]))}</div>`;
+  if (tab === 'keys') return `<div class="columns"><div class="panel"><h3>Generate registration keys</h3><p class="fineprint">Confirm the course and training payment before issuing a key. The plan fee covers the PDF guide and online class; task rewards are separate and only credited after approved work. Add the actual learning links under Website, policies &amp; reviews.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="registration"><label>Plan<select name="plan">${planOptions()}</select></label><label>Number of keys (1–100)<input type="number" name="count" min="1" max="100" value="1" required></label><button class="button primary">Generate keys</button></form></div><div class="panel"><h3>Generate renewal key</h3><p class="fineprint">For inactive accounts only. The fee is 30% of the worker's plan.</p><form class="form" data-form="key"><input type="hidden" name="kind" value="renewal"><label>Worker mobile number<input name="mobile" pattern="[0-9]{10}" required></label><button class="button primary">Generate renewal key</button></form></div></div><div id="key-result"></div><div class="panel"><h3>Key history</h3><p class="fineprint">Generated and used keys are listed here. Older keys created before key history was added cannot be recovered.</p>${table(['Key','Type','Plan','Status','Created','Used','Worker'], data.keys.map(k => [esc(k.key || 'Unavailable (legacy key)'), esc(k.kind), esc(k.plan ? money(k.plan) : '—'), k.used_at ? 'Used' : 'Available', esc(date(k.created_at)), esc(k.used_at ? date(k.used_at) : '—'), esc(k.name ? `${k.name} · ${k.mobile}` : k.mobile || '—')]))}</div>`;
+  if (tab === 'coin-keys') return `<div class="panel"><h3>Manage current coin price</h3><p class="fineprint">Current rate: ${money(data.coinPriceInfo.price)} per coin · Today's change: ${data.coinPriceInfo.dailyChange > 0 ? '+' : ''}${money(data.coinPriceInfo.dailyChange)} (${data.coinPriceInfo.dailyChangePercent > 0 ? '+' : ''}${data.coinPriceInfo.dailyChangePercent}%). Purchases and sales do not change the rate automatically.</p><form class="form form-grid" data-form="coin-price"><label>New price per coin (₹)<input type="number" name="price" min="1" max="1000000" step="1" value="${data.coinPriceInfo.price}" required></label><button class="button primary">Update coin price</button></form></div><div class="panel"><h3>Generate coin purchase keys</h3><p class="fineprint">Confirm payment before issuing a one-time key. Each key is locked to the current rate of ${money(config.coinPrice)} per coin.</p><form class="form form-grid" data-form="coin-key"><label>Points per key<input type="number" name="coins" min="1" max="10000" step="1" required></label><label>Number of keys<input type="number" name="count" min="1" max="100" value="1" required></label><button class="button primary wide">Generate purchase keys</button></form><div id="coin-key-result"></div></div><div class="panel"><h3>Coin key history</h3>${table(['Points','Rate at issue','Purchase amount','Status','Created','Redeemed','Member'], data.coinKeys.map(key => [esc(key.coins), esc(money(key.price_per_coin ?? 21)), esc(money(key.coins * (key.price_per_coin ?? 21))), key.used_at ? 'Redeemed' : 'Available', esc(date(key.created_at)), esc(key.used_at ? date(key.used_at) : '—'), esc(key.name ? `${key.name} · ${key.mobile}` : '—')]))}</div><div class="panel"><h3>Member coin activity</h3>${table(['Date','Member','Activity','Coin change','Transaction value'], data.coinTransactions.map(item => [
+    esc(date(item.created_at)), esc(item.name ? `${item.name} · ${item.mobile}` : '—'),
+    esc(({ 'purchase-key': 'Purchase key', 'wallet-conversion': 'Wallet conversion', 'coin-sale': 'Coin sale', 'game-entry': 'Legacy activity' })[item.type] || item.type),
+    `${item.coins > 0 ? '+' : ''}${esc(item.coins)}`, item.amount ? esc(money(item.amount)) : '—'
+  ]))}</div>`;
+  if (tab === 'advertisers') return `<div class="panel"><h3>Advertiser accounts</h3>${table(['Business','Email','Phone','Balance','Status','Joined','Action'], data.advertisers.map(advertiser => [esc(advertiser.business_name), esc(advertiser.email), esc(advertiser.phone), esc(money(advertiser.balance)), badge(advertiser.status), esc(date(advertiser.created_at)), `<button class="button light" data-action="advertiser-status" data-status="${advertiser.status === 'blocked' ? 'verified' : 'blocked'}" data-id="${advertiser.id}">${advertiser.status === 'blocked' ? 'Unblock' : 'Block'}</button>`]))}</div><div class="panel"><h3>Balance top-up requests</h3><p class="fineprint">Verify payment before approving. Approved top-ups are added to the advertiser's balance.</p>${table(['Requested','Business','Email','Amount','Status','Action'], data.advertiserTransactions.filter(item => item.type === 'topup').map(item => [esc(date(item.created_at)), esc(item.business_name || '—'), esc(item.email || '—'), esc(money(item.amount)), badge(item.status), item.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="advertiser-topup-status" data-status="approved" data-id="${item.id}">Confirm payment</button><button class="button light" data-action="advertiser-topup-status" data-status="rejected" data-id="${item.id}">Reject</button></div>` : '—']))}</div><div class="panel"><h3>Ad requests · ₹199 / 24 hours</h3><p class="fineprint">Approving an ad deducts ₹199 from the advertiser's available balance. Active ads appear on worker dashboards for 24 hours.</p>${table(['Business','Available balance','Ad','Status','Created','Action'], data.campaigns.map(campaign => {
     const status = campaign.status === 'active' && Date.parse(campaign.ends_at) <= Date.now() ? 'expired' : campaign.status;
-    return [esc(campaign.business_name), `${esc(campaign.headline)}<br><span class="list-meta">${esc(campaign.message)}</span><br><a href="${esc(campaign.link)}" target="_blank" rel="noopener noreferrer">Destination ↗</a>`, badge(status), esc(date(campaign.created_at)), campaign.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="campaign-status" data-status="active" data-id="${campaign.id}">Confirm ₹199 &amp; run</button><button class="button light" data-action="campaign-status" data-status="rejected" data-id="${campaign.id}">Reject</button></div>` : campaign.status === 'active' ? esc(`Ends ${date(campaign.ends_at)}`) : '—'];
+    const advertiser = data.advertisers.find(item => item.id === campaign.advertiser_id);
+    return [esc(campaign.business_name), esc(money(advertiser?.balance || 0)), `${esc(campaign.headline)}<br><span class="list-meta">${esc(campaign.message)}</span><br><a href="${esc(campaign.link)}" target="_blank" rel="noopener noreferrer">Destination ↗</a>`, badge(status), esc(date(campaign.created_at)), campaign.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="campaign-status" data-status="active" data-id="${campaign.id}">Approve &amp; charge ₹199</button><button class="button light" data-action="campaign-status" data-status="rejected" data-id="${campaign.id}">Reject</button></div>` : campaign.status === 'active' ? esc(`Ends ${date(campaign.ends_at)}`) : '—'];
   }))}</div>`;
   if (tab === 'tasks') return `<div class="columns"><div class="panel"><h3>Create daily tasks</h3><p class="fineprint">Task count and total reward for each plan cannot exceed its daily limits. The ₹999 plan pays ₹10 per task. Keep the sum of task rewards within the plan's daily earnings limit. Only publish campaign actions permitted by the relevant platform's rules; describe the task and any sponsorship transparently.</p><form class="form form-grid" data-form="create-task"><label>Plan<select name="plan">${planOptions()}</select></label><label>Date (India)<input type="date" name="date" value="${esc(new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'}).format(new Date()))}" required></label><label class="wide">Title<input name="title" maxlength="120" required></label><label class="wide">Instructions<textarea name="instructions" maxlength="2000" required></textarea></label><label class="wide">Task link (optional, HTTPS)<input type="url" name="link" maxlength="2048" placeholder="https://..."></label><label>Task rate (₹)<input type="number" name="reward" min="1" step="1" required></label><label>Screenshot<select name="screenshot"><option value="false">Optional</option><option value="true">Required</option></select></label><button class="button primary wide">Create task</button></form></div><div class="panel"><h3>Created tasks</h3>${table(['Date','Plan','Task','Link','Rate',''], data.tasks.map(t => [esc(t.date), esc(money(t.plan)), esc(t.title), t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : '—', esc(money(t.reward)), `<button class="button light" data-action="delete-task" data-id="${t.id}">Delete</button>`]))}</div></div>`;
   if (tab === 'reviews') return `<div class="panel"><h3>Task review</h3>${table(['Worker','Task','Amount','Screenshot','Status','Action'], data.submissions.map(s => [esc(`${s.name} · ${s.mobile}`), `${esc(s.title)}<br><span class="list-meta">${esc(s.date)}</span>`, esc(money(s.reward)), s.has_screenshot ? `<a class="submission-preview-link" href="/api/admin/submissions/${s.id}/screenshot" target="_blank" rel="noopener noreferrer"><img class="submission-preview" src="/api/admin/submissions/${s.id}/screenshot" alt="Screenshot from ${esc(s.name)}" loading="lazy"></a>` : '—', badge(s.status), s.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="review" data-status="approved" data-id="${s.id}">Approve</button><button class="button light" data-action="review" data-status="rejected" data-id="${s.id}">Reject</button></div>` : esc(s.note)]))}</div>`;
@@ -139,12 +196,12 @@ function adminView() {
       ${siteSettingsField(s,'faqEarnings','Kitna kama sakte hain?',true)}
       ${siteSettingsField(s,'faqJoiningFee','Joining fee kis cheez ke liye hai?',true)}
       <button class="button primary wide">Save website information</button></form></div>
-      <div class="panel"><h3>Published customer reviews</h3><p class="fineprint">Reviews are tied to confirmed payouts and publish immediately. Remove a review here if it contains personal information or violates your review policy.</p>${table(['Date','Rating','Review','Action'], data.customerReviews.filter(review => review.status === 'published').map(review => [esc(date(review.created_at)), `${review.rating} / 5`, esc(review.comment), `<button class="button light" data-action="delete-public-review" data-id="${review.id}">Remove from public page</button>`]))}</div>
-      <div class="panel"><h3>Published payout records</h3><p class="fineprint">Only real payments marked paid are listed. Public pages show the last four transaction ID characters, amount and date; no account or contact details.</p>${table(['Date','Amount','Public transaction reference','Action'], data.payoutProofs.map(proof => [esc(date(proof.paid_at)), esc(money(proof.amount)), `••••${esc(proof.transactionTail)}`, `<button class="button light" data-action="delete-payout-proof" data-id="${proof.id}">Remove from public page</button>`]))}</div>`;
+      <div class="panel"><h3>Published customer reviews</h3><p class="fineprint">Reviews are tied to confirmed payouts and publish immediately. Edit or remove a review here if needed.</p>${table(['Date','Rating','Review','Action'], data.customerReviews.filter(review => review.status === 'published').map(review => [esc(date(review.created_at)), `${review.rating} / 5`, esc(review.comment), `<div class="inline"><button class="button light" data-action="edit-public-review" data-id="${review.id}" data-rating="${review.rating}" data-comment="${esc(review.comment)}">Edit</button><button class="button light" data-action="delete-public-review" data-id="${review.id}">Delete</button></div>`]))}</div>
+      <div class="panel"><h3>Published payout records</h3><p class="fineprint">Only real payments marked paid are listed. Public pages show the last four transaction ID characters, amount and date; no account or contact details.</p>${table(['Date','Amount','Public transaction reference','Action'], data.payoutProofs.map(proof => [esc(date(proof.paid_at)), esc(money(proof.amount)), `••••${esc(proof.transactionTail)}`, `<div class="inline"><button class="button light" data-action="edit-payout-proof" data-id="${proof.id}" data-amount="${proof.amount}" data-paid-at="${esc(proof.paid_at)}" data-transaction-id="${esc(proof.transactionId)}">Edit</button><button class="button light" data-action="delete-payout-proof" data-id="${proof.id}">Delete</button></div>`]))}</div>`;
   }
   if (tab === 'workers') {
     const resetRequests = data.passwordResetRequests.filter(request => request.status === 'pending');
-    return `<div id="password-reset-result"></div><div class="panel"><div class="item-head"><div><h3>Password reset requests</h3><p class="fineprint">Verify the registered mobile before sending a one-time temporary password. Passwords are never saved in this Excel-friendly CSV.</p></div><a class="button light" href="/api/admin/password-reset-requests.csv">Download CSV for Excel</a></div>${table(['Requested','Customer','Status','Action'], resetRequests.map(request => [esc(date(request.created_at)), esc(`${request.name} · ${request.mobile}`), badge(request.status), `<button class="button primary" data-action="reset-user-password" data-id="${request.user_id}" data-reset-request-user="${request.user_id}">Reset password</button>`]))}</div><div class="panel"><h3>Workers and notices</h3><p class="fineprint">Save an empty message to remove the popup notice.</p>${table(['Name / mobile','Plan','Balance','Submitted today','Notice'], data.users.map(u => [esc(`${u.name} · ${u.mobile}`), `${esc(money(u.plan))} ${u.expired ? badge('expired') : ''}`, esc(money(u.balance)), esc(u.submitted_today), `<form class="inline" data-form="notice" data-id="${u.id}"><input name="notice" maxlength="500" value="${esc(u.notice)}" placeholder="Notice"><button class="button light">Save</button><button type="button" class="button light" data-action="reset-user-password" data-id="${u.id}">Reset password</button></form>`]))}</div>`;
+    return `<div id="password-reset-result"></div><div class="panel"><div class="item-head"><div><h3>Password reset requests</h3><p class="fineprint">Verify the registered mobile before sending a one-time temporary password. Passwords are never saved in this Excel-friendly CSV.</p></div><a class="button light" href="/api/admin/password-reset-requests.csv">Download CSV for Excel</a></div>${table(['Requested','Customer','Status','Action'], resetRequests.map(request => [esc(date(request.created_at)), esc(`${request.name} · ${request.mobile}`), badge(request.status), `<button class="button primary" data-action="reset-user-password" data-id="${request.user_id}" data-reset-request-user="${request.user_id}">Reset password</button>`]))}</div><div class="panel"><h3>Workers and notices</h3><p class="fineprint">Save an empty message to remove the popup notice.</p>${table(['Name / mobile','Plan','Balance','Coins','Submitted today','Notice'], data.users.map(u => [esc(`${u.name} · ${u.mobile}`), `${esc(money(u.plan))} ${u.expired ? badge('expired') : ''}`, esc(money(u.balance)), esc(u.coin_balance), esc(u.submitted_today), `<form class="inline" data-form="notice" data-id="${u.id}"><input name="notice" maxlength="500" value="${esc(u.notice)}" placeholder="Notice"><button class="button light">Save</button><button type="button" class="button light" data-action="reset-user-password" data-id="${u.id}">Reset password</button></form>`]))}</div>`;
   }
   if (tab === 'webinars') return `<div class="columns"><div class="panel"><h3>Create webinar</h3><form class="form" data-form="webinar"><label>Title<input name="title" maxlength="120" required></label><label>Time<input type="datetime-local" name="starts_at" required></label><label>HTTPS meeting link<input type="url" name="link" required></label><button class="button primary">Create webinar</button></form></div><div class="panel"><h3>Payment requests · ₹99</h3>${table(['Worker','Webinar','Status','Action'], data.webinarRequests.map(r => [esc(`${r.name} · ${r.mobile}`), esc(r.title), badge(r.status), r.status === 'pending' ? `<div class="inline"><button class="button primary" data-action="webinar-review" data-status="approved" data-id="${r.id}">Confirm</button><button class="button light" data-action="webinar-review" data-status="rejected" data-id="${r.id}">Reject</button></div>` : '—']))}</div></div><div class="panel"><h3>Webinar list</h3>${table(['Title','Time'], data.webinars.map(w => [esc(w.title),esc(date(w.starts_at))]))}</div>`;
   if (tab === 'chats') return `<div class="panel"><h3>Live support chats</h3><p class="fineprint">Reply to real visitors here. Messages are saved and new visitor messages appear after refreshing.</p><div id="admin-chat-list">${data.chats.length ? data.chats.map(chat => `<article class="chat-admin-thread"><div class="chat-admin-thread-head"><strong>${esc(chat.name)}</strong><span>${esc(date(chat.updated_at))}</span></div><div class="chat-admin-messages">${chat.messages.map(message => `<div class="chat-message ${esc(message.sender)}">${esc(message.text)}</div>`).join('')}</div><form class="chat-admin-compose" data-chat-reply="${esc(chat.chatId)}"><input name="message" maxlength="1000" required placeholder="Reply as support…"><button type="submit">Send</button></form></article>`).join('') : '<p class="fineprint">No chats yet.</p>'}</div></div>`;
@@ -153,18 +210,20 @@ function adminView() {
 }
 function advertiserView() {
   const campaigns = data.campaigns;
-  return `<div class="columns"><div class="panel"><h3>Run an ad · ₹199 / 24 hours</h3><p class="fineprint">Your ad is shown on customer dashboards after we confirm the ₹199 payment. Contact us on WhatsApp after submitting your ad request.</p><form class="form" data-form="campaign"><label>Ad headline<input name="headline" maxlength="100" required></label><label>Ad message<textarea name="message" maxlength="500" required></textarea></label><label>Destination link (HTTPS)<input type="url" name="link" maxlength="2048" placeholder="https://example.com" required></label><button class="button primary">Submit ad request</button></form>${contact('WhatsApp to confirm ₹199 payment', `Hello, I submitted a ₹199 ad request for ${me.name} (${me.email}). Please confirm the payment.`)}</div><div class="panel"><h3>Your ad requests</h3>${table(['Ad','Price','Status','Duration'], campaigns.map(campaign => [
+  const transactionTypes = { topup: 'Balance top-up', 'ad-charge': 'Ad charge' };
+  return `<div class="stats">${stat('Available ad balance', money(data.balance))}${stat('Ad price', `${money(199)} / 24 hours`)}</div><div class="columns"><div class="panel"><h3>Add balance</h3><p class="fineprint">Advertiser accounts are free. Request a balance top-up, pay via WhatsApp, and the admin will add the funds after confirming payment. Each approved ad costs ₹199 for 24 hours.</p><form class="form" data-form="advertiser-topup"><label>Top-up amount (₹)<input type="number" name="amount" min="199" max="1000000" step="1" required></label><button class="button primary">Request balance top-up</button></form><div id="advertiser-topup-result"></div>${contact('WhatsApp for payment instructions', `Hello, I want to add balance to my free advertiser account (${me.email}).`)}</div><div class="panel"><h3>Run an ad · ₹199 / 24 hours</h3><p class="fineprint">Submit your ad for review. Once approved, ₹199 is deducted from your balance and the ad runs for 24 hours. Current balance: ${money(data.balance)}.</p><form class="form" data-form="campaign"><label>Ad headline<input name="headline" maxlength="100" required></label><label>Ad message<textarea name="message" maxlength="500" required></textarea></label><label>Destination link (HTTPS)<input type="url" name="link" maxlength="2048" placeholder="https://example.com" required></label><button class="button primary">Submit ad request</button></form></div></div><div class="columns"><div class="panel"><h3>Your ad requests</h3>${table(['Ad','Price','Status','Duration'], campaigns.map(campaign => [
     `${esc(campaign.headline)}<br><span class="list-meta">${esc(campaign.message)}</span>`,
     esc(money(campaign.price)),
     badge(campaign.status === 'active' && Date.parse(campaign.ends_at) <= Date.now() ? 'expired' : campaign.status),
-    campaign.started_at ? `${esc(date(campaign.started_at))} – ${esc(date(campaign.ends_at))}` : 'Starts after payment confirmation'
-  ]))}</div></div>`;
+    campaign.started_at ? `${esc(date(campaign.started_at))} – ${esc(date(campaign.ends_at))}` : campaign.status === 'pending' ? 'Waiting for ad review and balance charge' : 'Not started'
+  ]))}</div><div class="panel"><h3>Balance history</h3>${table(['Date','Activity','Amount','Status'], data.transactions.map(item => [esc(date(item.created_at)), esc(transactionTypes[item.type] || item.type), esc(money(item.amount)), badge(item.status)]))}</div></div>`;
 }
 function renderDashboard() {
+  if (data.coinPriceInfo) config.coinPrice = data.coinPriceInfo.price;
   const isAdmin = me.role === 'admin';
   const isAdvertiser = me.role === 'advertiser';
   const mustChangePassword = me.role === 'worker' && me.must_change_password;
-  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['keys','Registration keys'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['site','Website, policies & reviews'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['chats','Live chat'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['learning','Learning materials'],['wallet','Wallet'],['webinars','Webinars'],['account','Account']];
+  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['jobs','Jobs & applications'],['keys','Registration keys'],['coin-keys','Coin keys & points'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['site','Website, policies & reviews'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['chats','Live chat'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['jobs','Job opportunities'],['learning','Learning materials'],['wallet','Wallet'],['coins',`Coins · ${money(config.coinPrice)}`],['webinars','Webinars'],['account','Account']];
   $('#dashboard').innerHTML = `<div class="dash-head"><div><div class="eyebrow">${isAdmin ? 'ADMIN WORKSPACE' : isAdvertiser ? 'ADVERTISER WORKSPACE' : 'WORKER WORKSPACE'}</div><h1>Hello, ${esc(me.name)} 👋</h1><p>${isAdmin ? 'Monitor your team and activity.' : isAdvertiser ? 'Create and track your ads.' : 'Your work and progress for today.'}</p></div><div class="dash-actions"><button class="button refresh-button" data-action="refresh">Refresh ↻</button><button class="button logout-button" data-action="logout">Log out</button></div></div>${mustChangePassword ? '<p class="fineprint">Your password was reset by an admin. Change it to continue.</p>' : ''}<nav class="dash-nav">${tabs.map(([id,label]) => `<button data-tab="${id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>${isAdmin ? adminView() : isAdvertiser ? (tab === 'account' ? formsAccount() : advertiserView()) : workerView()}`;
   clearInterval(adminChatTimer);
   clearInterval(workerReviewTimer);
@@ -204,6 +263,7 @@ async function loadDashboard(profile) {
     data = {};
   } else {
     data = await api(me.role === 'admin' ? '/api/admin' : me.role === 'advertiser' ? '/api/advertiser/campaigns' : '/api/worker');
+    if (data.coinPriceInfo) config.coinPrice = data.coinPriceInfo.price;
   }
   $('#landing').classList.add('hidden');
   $('#dashboard').classList.remove('hidden');
@@ -240,7 +300,11 @@ function formObject(form) { return Object.fromEntries(new FormData(form)); }
 document.addEventListener('click', async event => {
   const open = event.target.closest('[data-open]');
   if (open) {
-    if (open.dataset.open === 'advertiser-login') openAdvertiserAuth('login');
+    if (open.dataset.open === 'coins') {
+      if (me?.role === 'worker') { tab = 'coins'; renderDashboard(); }
+      else if (me) toast('Coins are available to member accounts.');
+      else $('#coins-info')?.scrollIntoView({ behavior: 'smooth' });
+    } else if (open.dataset.open === 'advertiser-login') openAdvertiserAuth('login');
     else openAuth(open.dataset.open);
   }
   if (event.target.closest('#close-auth')) $('#auth-dialog').close();
@@ -269,6 +333,22 @@ document.addEventListener('click', async event => {
   if (event.target.closest('#advertiser-login-tab')) openAdvertiserAuth('login');
   if (event.target.closest('#advertiser-register-tab')) openAdvertiserAuth('register');
   if (event.target.closest('#close-notice, #notice-ok')) $('#notice-dialog').close();
+  const publicJobApply = event.target.closest('[data-public-job-apply]');
+  if (publicJobApply) {
+    if (me?.role === 'worker') {
+      pendingJobsTabAfterLogin = false;
+      tab = 'jobs';
+      renderDashboard();
+      $('#dashboard').scrollIntoView({ behavior: 'smooth' });
+    } else if (me) {
+      pendingJobsTabAfterLogin = false;
+      toast('Job applications are for member accounts on the listed plan.');
+    } else {
+      pendingJobsTabAfterLogin = true;
+      openAuth('login');
+    }
+    return;
+  }
   const tabButton = event.target.closest('[data-tab]');
   if (tabButton) { tab = tabButton.dataset.tab; renderDashboard(); }
   const button = event.target.closest('[data-action]');
@@ -278,6 +358,41 @@ document.addEventListener('click', async event => {
     button.disabled = true;
     if (action === 'logout') { await api('/api/logout', 'POST', {}); location.reload(); return; }
     if (action === 'refresh') { await loadDashboard(); toast('Data updated.'); return; }
+    if (action === 'edit-job') {
+      const job = data.jobs.find(item => item.id === Number(id));
+      if (!job) throw new Error('Job opportunity not found.');
+      const form = $('#admin-job-form');
+      form.dataset.id = job.id;
+      form.elements.title.value = job.title;
+      form.elements.description.value = job.description;
+      form.elements.plan.value = job.plan;
+      form.elements.pay_amount.value = job.pay_amount;
+      form.elements.payment_timing.value = job.payment_timing;
+      $('#job-form-title').textContent = 'Edit member job opportunity';
+      $('#job-form-submit').textContent = 'Save job changes';
+      $('#cancel-job-edit').classList.remove('hidden');
+      form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      button.disabled = false;
+      return;
+    }
+    if (action === 'cancel-job-edit') {
+      const form = $('#admin-job-form');
+      form.reset();
+      delete form.dataset.id;
+      $('#job-form-title').textContent = 'Post a member job opportunity';
+      $('#job-form-submit').textContent = 'Publish job';
+      $('#cancel-job-edit').classList.add('hidden');
+      button.disabled = false;
+      return;
+    }
+    if (action === 'apply-job') {
+      await api(`/api/jobs/${id}/apply`, 'POST', {});
+      await loadDashboard();
+      toast('Job application submitted.');
+      return;
+    }
+    if (action === 'job-status') await api(`/api/admin/jobs/${id}/status`, 'POST', { status });
+    if (action === 'job-application-status') await api(`/api/admin/job-applications/${id}/status`, 'POST', { status });
     if (action === 'reset-user-password') {
       if (!confirm('Reset this worker’s password? Their current sessions will be revoked and they must change the temporary password after login.')) { button.disabled = false; return; }
       const result = await api(`/api/admin/users/${id}/reset-password`, 'POST', {});
@@ -291,9 +406,36 @@ document.addEventListener('click', async event => {
       if (!confirm('Delete this published customer review?')) { button.disabled = false; return; }
       await api(`/api/admin/customer-reviews/${id}/delete`, 'POST', {});
     }
+    if (action === 'edit-public-review') {
+      const rating = prompt('Enter rating from 1 to 5:', button.dataset.rating);
+      if (rating === null) { button.disabled = false; return; }
+      const comment = prompt('Edit customer review:', button.dataset.comment);
+      if (comment === null) { button.disabled = false; return; }
+      await api(`/api/admin/customer-reviews/${id}/edit`, 'POST', { rating, comment });
+    }
+    if (action === 'edit-my-review') {
+      const rating = prompt('Enter rating from 1 to 5:', button.dataset.rating);
+      if (rating === null) { button.disabled = false; return; }
+      const comment = prompt('Edit your review:', button.dataset.comment);
+      if (comment === null) { button.disabled = false; return; }
+      await api(`/api/reviews/${id}/edit`, 'POST', { rating, comment });
+    }
+    if (action === 'delete-my-review') {
+      if (!confirm('Delete your published payout review?')) { button.disabled = false; return; }
+      await api(`/api/reviews/${id}/delete`, 'POST', {});
+    }
     if (action === 'delete-payout-proof') {
       if (!confirm('Remove this payout record from the public page? The withdrawal ledger will remain unchanged.')) { button.disabled = false; return; }
       await api(`/api/admin/payout-proofs/${id}/delete`, 'POST', {});
+    }
+    if (action === 'edit-payout-proof') {
+      const amount = prompt('Edit payout amount (₹):', button.dataset.amount);
+      if (amount === null) { button.disabled = false; return; }
+      const transactionId = prompt('Edit transaction ID:', button.dataset.transactionId || '');
+      if (transactionId === null) { button.disabled = false; return; }
+      const paidAt = prompt('Edit payout date (YYYY-MM-DD or ISO datetime):', button.dataset.paidAt ? new Date(button.dataset.paidAt).toISOString().slice(0, 10) : '');
+      if (paidAt === null) { button.disabled = false; return; }
+      await api(`/api/admin/payout-proofs/${id}/edit`, 'POST', { amount, transaction_id: transactionId, paid_at: paidAt });
     }
     if (action === 'delete-task') {
       if (!confirm('Delete this task?')) { button.disabled = false; return; }
@@ -304,6 +446,7 @@ document.addEventListener('click', async event => {
       await api(`/api/admin/users/${id}/block`, 'POST', { blocked });
     }
     if (action === 'advertiser-status') await api(`/api/admin/advertisers/${id}/status`, 'POST', { status });
+    if (action === 'advertiser-topup-status') await api(`/api/admin/advertiser-topups/${id}`, 'POST', { status });
     if (action === 'campaign-status') await api(`/api/admin/campaigns/${id}/status`, 'POST', { status });
     if (action === 'delete-user') {
       if (!confirm('Remove this customer from active users? Login will be disabled, but their task and financial history will be kept.')) { button.disabled = false; return; }
@@ -352,7 +495,7 @@ document.addEventListener('submit', async event => {
     }
     if (form.id === 'login-form') {
       await api('/api/login', 'POST', formObject(form));
-      $('#auth-dialog').close(); tab = 'overview'; await loadDashboard();
+      $('#auth-dialog').close(); tab = pendingJobsTabAfterLogin ? 'jobs' : 'overview'; pendingJobsTabAfterLogin = false; await loadDashboard();
       return;
     }
     if (form.id === 'advertiser-login-form') {
@@ -370,12 +513,50 @@ document.addEventListener('submit', async event => {
       form.reset(); openAuth('login'); toast('Account created successfully. Log in using the password you created.'); return;
     }
     const type = form.dataset.form, values = formObject(form), id = form.dataset.id;
+    if (type === 'job') {
+      if (id) await api(`/api/admin/jobs/${id}`, 'PUT', values);
+      else await api('/api/admin/jobs', 'POST', values);
+      await loadDashboard();
+      toast(id ? 'Job opportunity updated.' : 'Job opportunity published.');
+      return;
+    }
     if (type === 'password') { await api('/api/password', 'POST', values); toast('Password changed. Please login again.'); setTimeout(() => location.reload(), 1000); return; }
     if (type === 'customer-review') {
       values.withdrawal_id = form.dataset.withdrawalId;
       await api('/api/reviews', 'POST', values);
       await loadDashboard();
       toast('Thank you — your review has been published.');
+      return;
+    }
+    if (type === 'coin-redeem') {
+      await api('/api/coins/redeem-key', 'POST', values);
+      await loadDashboard();
+      toast('Coins added to your account.');
+      return;
+    }
+    if (type === 'coin-convert') {
+      await api('/api/coins/convert', 'POST', values);
+      await loadDashboard();
+      toast('Wallet balance converted to coins.');
+      return;
+    }
+    if (type === 'coin-sell') {
+      const result = await api('/api/coins/sell', 'POST', values);
+      await loadDashboard();
+      toast(`${result.proceeds.toLocaleString('en-IN')} rupees added to your Main Wallet.`);
+      return;
+    }
+    if (type === 'coin-price') {
+      await api('/api/admin/coin-price', 'POST', values);
+      await loadDashboard();
+      toast('Coin price updated.');
+      return;
+    }
+    if (type === 'advertiser-topup') {
+      const result = await api('/api/advertiser/topups', 'POST', values);
+      await loadDashboard();
+      $('#advertiser-topup-result').innerHTML = `<p class="fineprint">Request #${esc(result.requestId)} submitted for ${money(Number(values.amount))}. ${esc(result.message)}</p>${contact('WhatsApp with request number', `My advertiser balance top-up request is #${result.requestId} for ${money(Number(values.amount))}. Account: ${me.email}.`)}`;
+      toast('Balance top-up request submitted.');
       return;
     }
     if (type === 'site-settings') await api('/api/admin/site-settings', 'POST', values);
@@ -395,6 +576,13 @@ document.addEventListener('submit', async event => {
       $('#key-result').innerHTML = `<div class="panel"><h3>Generated keys</h3><p class="fineprint">${result.amount ? `Fee: ${esc(money(result.amount))} per key · ` : ''}Total: ${result.count}</p>${rows}<p class="fineprint">The keys are also saved in Key history below.</p></div>`;
       return;
     }
+    if (type === 'coin-key') {
+      const result = await api('/api/admin/coin-keys', 'POST', values);
+      const rows = result.keys.map((item, index) => `<div class="key-result">${index + 1}. ${esc(item.key)}</div>`).join('');
+      await loadDashboard();
+      $('#coin-key-result').innerHTML = `<p class="fineprint">Generated ${result.count} key(s) for ${result.coins} points each at ${money(result.price)} per coin. Total confirmed purchase amount: ${money(result.amount)}. These keys are shown only once.</p>${rows}`;
+      return;
+    }
     if (type === 'create-task') { values.screenshot = values.screenshot === 'true'; await api('/api/admin/tasks', 'POST', values); }
     if (type === 'notice') await api(`/api/admin/users/${id}/notice`, 'POST', values);
     if (type === 'webinar') { values.starts_at = new Date(values.starts_at).toISOString(); await api('/api/admin/webinars', 'POST', values); }
@@ -411,10 +599,22 @@ async function init() {
   retry.hidden = true;
   message.textContent = 'Checking your session…';
   try {
-    const [configResult, profileResult] = await Promise.allSettled([api('/api/config'), api('/api/me')]);
+    const [configResult, profileResult, jobsResult] = await Promise.allSettled([
+      api('/api/config'), api('/api/me'), api('/api/jobs')
+    ]);
     if (configResult.status === 'rejected') throw configResult.reason;
     config = configResult.value;
+    if (jobsResult.status === 'fulfilled') publicJobs = jobsResult.value.jobs;
+    else publicJobsLoadError = jobsResult.reason.message;
+    renderPublicJobs();
     renderPlans();
+    document.querySelectorAll('[data-open="coins"]').forEach(button => { button.textContent = `Coins · ${money(config.coinPrice)}`; });
+    const coinPriceLabel = document.querySelector('#coin-current-price');
+    if (coinPriceLabel) coinPriceLabel.textContent = money(config.coinPrice);
+    const coinPriceChangeLabel = document.querySelector('#coin-price-daily-change');
+    const coinPriceChange = Number.isFinite(config.coinPriceChange) ? config.coinPriceChange : 0;
+    const coinPriceChangePercent = Number.isFinite(config.coinPriceChangePercent) ? config.coinPriceChangePercent : 0;
+    if (coinPriceChangeLabel) coinPriceChangeLabel.textContent = `${coinPriceChange > 0 ? '+' : ''}${money(coinPriceChange)} (${coinPriceChangePercent > 0 ? '+' : ''}${coinPriceChangePercent}%)`;
     if (profileResult.status === 'rejected') {
       if (profileResult.reason.message !== 'Please log in.') throw profileResult.reason;
       $('#landing').classList.remove('hidden');

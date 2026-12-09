@@ -73,17 +73,24 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const post = (url, body, cookie) => request(url, { method: 'POST', body, cookie });
   const configResponse = await request('/api/config');
   assert.equal(configResponse.result.whatsapp, '916269065434');
+  assert.equal(configResponse.result.coinPrice, 21);
   assert.equal(configResponse.cacheControl, 'no-store');
   const adminPage = await fetch(base + '/admin');
   assert.equal(adminPage.status, 200);
-  assert.match(await adminPage.text(), /Admin Login/);
+  const adminLoginHtml = await adminPage.text();
+  assert.match(adminLoginHtml, /Admin Login/);
+  assert.doesNotMatch(adminLoginHtml, /Authenticator code/);
   const homePage = await fetch(base + '/');
   assert.equal(homePage.status, 200);
   const homeHtml = await homePage.text();
   assert.match(homeHtml, /class="app-loading"/);
+  assert.match(homeHtml, /data-open="coins"/);
   assert.match(homeHtml, /id="forgot-password-button"/);
   assert.match(homeHtml, /id="password-reset-request-form"/);
   assert.doesNotMatch(homeHtml, /Admin Login|href="\/admin"/);
+  assert.match(homeHtml, /id="job-opportunities"/);
+  assert.match(homeHtml, /eligible plan, payment amount/);
+  assert.equal((await request('/api/jobs')).result.jobs.length, 0);
   assert.equal((await post('/api/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
   const adminLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' });
   const admin = adminLogin.cookie;
@@ -156,24 +163,132 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(referrerMe.result.balance, 100);
   const second = (await post('/api/login', { mobile: '9222222222', password: secondPassword })).cookie;
   const secondMe = (await request('/api/me', { cookie: second })).result;
+  assert.equal((await post('/api/admin/jobs', {
+    title: 'Social Media Assistant', description: 'Prepare weekly campaign posts.', plan: 999,
+    pay_amount: 999, payment_timing: 'monthly'
+  })).status, 401);
+  assert.equal((await post('/api/admin/jobs', {
+    title: 'Social Media Assistant', description: 'Prepare weekly campaign posts.', plan: 999,
+    pay_amount: 999, payment_timing: 'daily'
+  }, admin)).status, 400);
+  const monthlyJob = await post('/api/admin/jobs', {
+    title: 'Social Media Assistant', description: 'Prepare weekly campaign posts.', plan: 999,
+    pay_amount: 999, payment_timing: 'monthly'
+  }, admin);
+  assert.equal(monthlyJob.status, 201);
+  const completionJob = await post('/api/admin/jobs', {
+    title: 'Caption Writing', description: 'Write captions for a small campaign.', plan: 1999,
+    pay_amount: 1500, payment_timing: 'completion'
+  }, admin);
+  assert.equal(completionJob.status, 201);
+  const publicJobs = await request('/api/jobs');
+  assert.equal(publicJobs.result.jobs.length, 2);
+  assert.equal(publicJobs.result.jobs.some(job => Object.hasOwn(job, 'status')), false);
+  const firstJobs = (await request('/api/worker', { cookie: first })).result.jobs;
+  assert.equal(firstJobs.length, 1);
+  assert.equal(firstJobs[0].plan, 999);
+  assert.equal(firstJobs[0].pay_amount, 999);
+  assert.equal(firstJobs[0].payment_timing, 'monthly');
+  const secondJobs = (await request('/api/worker', { cookie: second })).result.jobs;
+  assert.equal(secondJobs.length, 1);
+  assert.equal(secondJobs[0].payment_timing, 'completion');
+  assert.equal((await post(`/api/jobs/${monthlyJob.result.jobId}/apply`, {}, second)).status, 403);
+  const monthlyApplication = await post(`/api/jobs/${monthlyJob.result.jobId}/apply`, {}, first);
+  assert.equal(monthlyApplication.status, 201);
+  assert.equal((await post(`/api/jobs/${monthlyJob.result.jobId}/apply`, {}, first)).status, 409);
+  const completionApplication = await post(`/api/jobs/${completionJob.result.jobId}/apply`, {}, second);
+  assert.equal(completionApplication.status, 201);
+  assert.equal((await post(`/api/admin/job-applications/${monthlyApplication.result.applicationId}/status`, { status: 'reviewing' }, admin)).status, 200);
+  assert.equal((await post(`/api/admin/job-applications/${monthlyApplication.result.applicationId}/status`, { status: 'selected' }, admin)).status, 200);
+  const jobsAdminData = (await request('/api/admin', { cookie: admin })).result;
+  const adminApplication = jobsAdminData.jobApplications.find(item => item.id === monthlyApplication.result.applicationId);
+  assert.equal(adminApplication.name, 'First');
+  assert.equal(adminApplication.mobile, '9111111111');
+  assert.equal(adminApplication.status, 'selected');
+  assert.equal((await post(`/api/admin/jobs/${monthlyJob.result.jobId}/status`, { status: 'closed' }, admin)).status, 200);
+  assert.equal((await request('/api/jobs')).result.jobs.length, 1);
+  assert.equal((await request('/api/worker', { cookie: first })).result.jobs[0].application.status, 'selected');
+  assert.equal((await post(`/api/admin/jobs/${monthlyJob.result.jobId}/status`, { status: 'open' }, admin)).status, 200);
+  const editedJob = await request(`/api/admin/jobs/${monthlyJob.result.jobId}`, {
+    method: 'PUT', body: {
+      title: 'Updated social assistant', description: 'Revised campaign duties.', plan: 999,
+      pay_amount: 1200, payment_timing: 'completion'
+    }, cookie: admin
+  });
+  assert.equal(editedJob.status, 200);
+  const editedMemberJob = (await request('/api/worker', { cookie: first })).result.jobs[0];
+  assert.equal(editedMemberJob.pay_amount, 999);
+  assert.equal(editedMemberJob.payment_timing, 'monthly');
+  const updatedPublicJob = (await request('/api/jobs')).result.jobs.find(job => job.id === monthlyJob.result.jobId);
+  assert.equal(updatedPublicJob.pay_amount, 1200);
+  assert.equal(updatedPublicJob.payment_timing, 'completion');
+  assert.equal((await post(`/api/admin/job-applications/${monthlyApplication.result.applicationId}/status`, { status: 'invalid' }, admin)).status, 400);
+  const coinKeyBatch = await post('/api/admin/coin-keys', { coins: 5, count: 2 }, admin);
+  assert.equal(coinKeyBatch.status, 200);
+  assert.equal(coinKeyBatch.result.amount, 210);
+  assert.equal(new Set(coinKeyBatch.result.keys.map(item => item.key)).size, 2);
+  assert.equal((await post('/api/admin/coin-keys', { coins: 0, count: 1 }, admin)).status, 400);
+  const coinKey = coinKeyBatch.result.keys[0].key;
+  assert.equal((await post('/api/coins/redeem-key', { key: coinKey })).status, 401);
+  assert.equal((await post('/api/admin/coin-price', { price: 0 }, admin)).status, 400);
+  assert.equal((await post('/api/admin/coin-price', { price: 30 })).status, 401);
+  const updatedCoinPrice = await post('/api/admin/coin-price', { price: 30 }, admin);
+  assert.equal(updatedCoinPrice.status, 200);
+  assert.equal(updatedCoinPrice.result.price, 30);
+  assert.equal(updatedCoinPrice.result.dailyChange, 9);
+  assert.equal(updatedCoinPrice.result.dailyChangePercent, 42.86);
+  assert.equal((await request('/api/config')).result.coinPrice, 30);
+  assert.equal((await request('/api/worker', { cookie: first })).result.coins.balance, 0);
+  assert.equal((await post('/api/coins/redeem-key', { key: coinKey }, first)).result.balance, 5);
+  assert.equal((await post('/api/coins/redeem-key', { key: coinKey }, first)).status, 400);
+  assert.equal((await request('/api/worker', { cookie: first })).result.coins.transactions[0].amount, 105);
+  await db.updateOne('users', { id: secondMe.id }, { $set: { balance: 200 } });
+  const coinConversion = await post('/api/coins/convert', { coins: 5 }, second);
+  assert.equal(coinConversion.status, 200);
+  assert.equal(coinConversion.result.balance, 5);
+  assert.equal(coinConversion.result.walletBalance, 50);
+  assert.equal((await post('/api/coins/convert', { coins: 5 }, second)).status, 400);
+  await db.updateOne('users', { id: secondMe.id }, { $set: { balance: 0 } });
+  assert.equal((await post('/api/coins/sell', { coins: 6 }, first)).status, 400);
+  const coinSale = await post('/api/coins/sell', { coins: 3 }, first);
+  assert.equal(coinSale.status, 200);
+  assert.equal(coinSale.result.balance, 2);
+  assert.equal(coinSale.result.walletBalance, 190);
+  assert.equal(coinSale.result.proceeds, 90);
+  const loweredCoinPrice = await post('/api/admin/coin-price', { price: 15 }, admin);
+  assert.equal(loweredCoinPrice.result.price, 15);
+  assert.equal(loweredCoinPrice.result.dailyChange, -6);
+  assert.equal(loweredCoinPrice.result.dailyChangePercent, -28.57);
+  assert.equal((await request('/api/config')).result.coinPrice, 15);
+  const removedGameStart = await fetch(`${base}/api/coins/game/start`, { method: 'POST', headers: { origin: base, cookie: first, 'content-type': 'application/json' }, body: '{}' });
+  const removedGameAnswer = await fetch(`${base}/api/coins/game/token/answer`, { method: 'POST', headers: { origin: base, cookie: first, 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(removedGameStart.status, 404);
+  assert.equal(removedGameAnswer.status, 404);
+  const coinAdminData = (await request('/api/admin', { cookie: admin })).result;
+  assert.equal(coinAdminData.coinKeys.filter(item => item.used_at).length, 1);
+  assert.equal(coinAdminData.coinTransactions.length, 3);
+  assert.equal(coinAdminData.users.find(item => item.id === firstMe.id).coin_balance, 2);
   const referralRows = (await request('/api/worker', { cookie: first })).result.referrals;
   assert.equal(referralRows[0].name, 'Second');
   assert.equal(referralRows[0].created_at !== undefined, true);
   assert.equal(referralRows[0].active, false);
-  const advertiserKey = (await post('/api/admin/keys', { kind: 'advertiser' }, admin)).result.key;
-  assert.ok(advertiserKey);
-  assert.equal((await post('/api/advertiser/register', {
+  assert.equal((await post('/api/admin/keys', { kind: 'advertiser' }, admin)).status, 400);
+  const advertiserRegistration = await post('/api/advertiser/register', {
     business_name: 'Example Business', email: 'ads@example.com', phone: '9333333333',
-    adv_key: advertiserKey, password: 'AdvertiserPass123!'
-  })).status, 200);
+    password: 'AdvertiserPass123!'
+  });
+  assert.equal(advertiserRegistration.status, 200);
+  assert.match(advertiserRegistration.result.message, /Free advertiser account/);
   assert.equal((await post('/api/advertiser/register', {
-    business_name: 'Another Business', email: 'other@example.com', phone: '9444444444',
-    adv_key: advertiserKey, password: 'AdvertiserPass123!'
-  })).status, 400);
+    business_name: 'Another Business', email: 'ads@example.com', phone: '9444444444',
+    password: 'AdvertiserPass123!'
+  })).status, 409);
   const advertiserLogin = await post('/api/advertiser/login', { email: 'ads@example.com', password: 'AdvertiserPass123!' });
   assert.equal(advertiserLogin.status, 200);
   const advertiser = advertiserLogin.cookie;
   assert.equal((await request('/api/me', { cookie: advertiser })).result.role, 'advertiser');
+  assert.equal((await post('/api/coins/redeem-key', { key: coinKeyBatch.result.keys[1].key }, advertiser)).status, 403);
+  assert.equal((await request('/api/advertiser/campaigns', { cookie: advertiser })).result.balance, 0);
   const invalidCampaign = await post('/api/advertiser/campaigns', { headline: 'Offer', message: 'Details', link: 'javascript:alert(1)' }, advertiser);
   assert.equal(invalidCampaign.status, 400);
   const adRequest = await post('/api/advertiser/campaigns', { headline: 'Example offer', message: 'A short offer for customers.', link: 'https://example.com/offer' }, advertiser);
@@ -181,13 +296,34 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const pendingCampaign = (await request('/api/admin', { cookie: admin })).result.campaigns[0];
   assert.equal(pendingCampaign.price, 199);
   assert.equal(pendingCampaign.status, 'pending');
+  assert.equal((await post(`/api/admin/campaigns/${pendingCampaign.id}/status`, { status: 'active' }, admin)).status, 400);
+  assert.equal((await request('/api/advertiser/campaigns', { cookie: advertiser })).result.balance, 0);
+  assert.equal((await post('/api/advertiser/topups', { amount: 198 }, advertiser)).status, 400);
+  const topup = await post('/api/advertiser/topups', { amount: 500 }, advertiser);
+  assert.equal(topup.status, 200);
+  assert.ok(topup.result.requestId);
+  const adminTopups = (await request('/api/admin', { cookie: admin })).result.advertiserTransactions;
+  assert.equal(adminTopups.find(item => item.id === topup.result.requestId).status, 'pending');
+  assert.equal((await post(`/api/admin/advertiser-topups/${topup.result.requestId}`, { status: 'approved' }, admin)).status, 200);
+  assert.equal((await post(`/api/admin/advertiser-topups/${topup.result.requestId}`, { status: 'approved' }, admin)).status, 404);
+  const credited = await request('/api/advertiser/campaigns', { cookie: advertiser });
+  assert.equal(credited.result.balance, 500);
+  assert.equal(credited.result.transactions[0].status, 'approved');
+  const rejectedTopup = await post('/api/advertiser/topups', { amount: 250 }, advertiser);
+  assert.equal(rejectedTopup.status, 200);
+  assert.equal((await post(`/api/admin/advertiser-topups/${rejectedTopup.result.requestId}`, { status: 'rejected' }, admin)).status, 200);
+  assert.equal((await post(`/api/admin/advertiser-topups/${rejectedTopup.result.requestId}`, { status: 'approved' }, admin)).status, 404);
+  assert.equal((await request('/api/advertiser/campaigns', { cookie: advertiser })).result.balance, 500);
   assert.equal((await post(`/api/admin/campaigns/${pendingCampaign.id}/status`, { status: 'active' }, admin)).status, 200);
+  const charged = await request('/api/advertiser/campaigns', { cookie: advertiser });
+  assert.equal(charged.result.balance, 301);
+  assert.equal(charged.result.transactions[0].type, 'ad-charge');
   const availableAd = (await request('/api/worker', { cookie: second })).result.campaigns[0];
   assert.equal(availableAd.headline, 'Example offer');
   assert.equal((await post(`/api/ads/${availableAd.id}/view`, {}, second)).status, 200);
   assert.equal((await request('/api/worker', { cookie: first })).result.referrals[0].active, true);
   const keyHistory = (await request('/api/admin', { cookie: admin })).result.keys;
-  assert.equal(keyHistory.find(item => item.kind === 'advertiser').used_at !== null, true);
+  assert.equal(keyHistory.some(item => item.kind === 'advertiser'), false);
   const redeemedKey = keyHistory.find(item => item.key === key1.key);
   assert.equal(redeemedKey.used_at !== null, true);
   assert.equal(redeemedKey.mobile, '9111111111');
@@ -216,7 +352,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(screenshotPreview.headers.get('content-disposition'), 'inline');
   assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved' }, admin)).status, 200);
   assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved' }, admin)).status, 400);
-  assert.equal((await request('/api/me', { cookie: first })).result.balance, 110);
+  assert.equal((await request('/api/me', { cookie: first })).result.balance, 200);
   assert.equal((await request('/api/admin', { cookie: admin })).result.summary.task_rewards_today, 10);
   assert.equal((await post('/api/withdrawals', { amount: 999, method: 'UPI', details: 'id@upi' }, first)).status, 400);
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 400);
@@ -265,6 +401,15 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/admin/site-settings', { ...updatedSettings, socialInstagram: 'javascript:alert(1)' }, admin)).status, 400);
   assert.equal((await post('/api/admin/site-settings', { ...updatedSettings, socialInstagram: 'https://instagram.example/profile' }, admin)).status, 400);
   assert.equal((await post('/api/admin/site-settings', updatedSettings, admin)).status, 200);
+  assert.equal((await request('/api/config')).result.coinPrice, 15);
+  const yesterday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - 86400000));
+  const coinPriceHistory = await db.find('coin_price_history');
+  for (const entry of coinPriceHistory) {
+    await db.updateOne('coin_price_history', { id: entry.id }, { $set: { date: yesterday } });
+  }
+  const nextDayCoinPrice = await post('/api/admin/coin-price', { price: 16 }, admin);
+  assert.equal(nextDayCoinPrice.result.dailyChange, 1);
+  assert.equal(nextDayCoinPrice.result.dailyChangePercent, 6.67);
   const publicSiteResponse = await request('/api/public/site');
   assert.equal(publicSiteResponse.result.settings.founderName, 'Verified Founder');
   assert.equal(publicSiteResponse.result.settings.officeAddress, '13 Stamford Road, Singapore 178905');
@@ -290,13 +435,27 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(workerAfterPayout.withdrawals.find(item => item.id === payoutRequest.id).review_pending, true);
   assert.equal((await post('/api/reviews', { withdrawal_id: payoutRequest.id, rating: 5, comment: 'Payment arrived.' }, first)).status, 200);
   assert.equal((await post('/api/reviews', { withdrawal_id: payoutRequest.id, rating: 5, comment: 'Duplicate review.' }, first)).status, 409);
-  const publicReview = (await request('/api/public/site')).result.reviews[0];
+  let publicReview = (await request('/api/public/site')).result.reviews[0];
   assert.equal(publicReview.comment, 'Payment arrived.');
+  assert.equal((await post(`/api/reviews/${publicReview.id}/edit`, { rating: 4, comment: 'Customer edited this review.' }, first)).status, 200);
+  assert.equal((await request('/api/public/site')).result.reviews[0].comment, 'Customer edited this review.');
+  assert.equal((await post(`/api/admin/customer-reviews/${publicReview.id}/edit`, { rating: 5, comment: 'Admin edited this review.' }, admin)).status, 200);
+  assert.equal((await request('/api/public/site')).result.reviews[0].comment, 'Admin edited this review.');
+  assert.equal((await post(`/api/reviews/${publicReview.id}/delete`, {}, first)).status, 200);
+  assert.equal((await request('/api/public/site')).result.reviews.length, 0);
+  assert.equal((await post('/api/reviews', { withdrawal_id: payoutRequest.id, rating: 5, comment: 'Re-submitted review.' }, first)).status, 200);
+  publicReview = (await request('/api/public/site')).result.reviews[0];
   assert.equal(publicReview.user_id, undefined);
   assert.equal(publicReview.withdrawal_id, undefined);
   const publicPayout = (await request('/api/public/site')).result.payouts[0];
   assert.equal(publicPayout.transactionTail, '7890');
   assert.equal(publicPayout.transaction_id, undefined);
+  assert.equal((await post(`/api/admin/payout-proofs/${publicPayout.id}/edit`, {
+    amount: 1200, transaction_id: 'UTRNEW1234567890', paid_at: new Date().toISOString()
+  }, admin)).status, 200);
+  const editedPayout = (await request('/api/public/site')).result.payouts[0];
+  assert.equal(editedPayout.amount, 1200);
+  assert.equal(editedPayout.transactionTail, '7890');
   assert.equal((await post(`/api/admin/customer-reviews/${publicReview.id}/delete`, {}, admin)).status, 200);
   assert.equal((await post(`/api/admin/payout-proofs/${publicPayout.id}/delete`, {}, admin)).status, 200);
   assert.equal((await request('/api/public/site')).result.reviews.length, 0);
@@ -305,11 +464,11 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   await db.updateOne('users', { id: firstMe.id }, { $set: { balance: 1000 } });
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
   const duplicatePayoutRequest = (await db.find('withdrawals', { user_id: firstMe.id, status: 'pending' }, { sort: { id: -1 } }))[0];
-  assert.equal((await post(`/api/admin/withdrawals/${duplicatePayoutRequest.id}`, { status: 'paid', transaction_id: 'UTR1234567890' }, admin)).status, 409);
+  assert.equal((await post(`/api/admin/withdrawals/${duplicatePayoutRequest.id}`, { status: 'paid', transaction_id: 'UTRNEW1234567890' }, admin)).status, 409);
   assert.equal((await db.findOne('withdrawals', { id: duplicatePayoutRequest.id })).status, 'pending');
   const summary = (await request('/api/admin', { cookie: admin })).result.summary;
   assert.equal(summary.income, 999 + 1999 + 299.7 + 99);
-  assert.equal(summary.payout, 1000);
+  assert.equal(summary.payout, 1200);
   const invalidOrigin = await fetch(base + '/api/login', { method: 'POST', headers: { origin: 'https://wrong.example', 'content-type': 'application/json' }, body: '{}' });
   assert.equal(invalidOrigin.status, 403);
   const workerId = firstMe.id;
