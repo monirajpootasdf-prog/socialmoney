@@ -34,15 +34,6 @@ function renderPage(path, site) {
   if (path === '/privacy-policy') return `<div class="site-heading"><p class="eyebrow">POLICY</p><h1>Privacy Policy</h1></div>${policySection('Privacy Policy', settings.privacyPolicy)}`;
   if (path === '/terms') return `<div class="site-heading"><p class="eyebrow">POLICY</p><h1>Terms and Conditions</h1></div>${policySection('Terms and Conditions', settings.terms)}`;
   if (path === '/refund-policy') return `<div class="site-heading"><p class="eyebrow">POLICY</p><h1>Refund Policy</h1></div>${policySection('Refund Policy', settings.refundPolicy)}`;
-  if (path === '/grievance-officer') {
-    const officer = [
-      ['Name', settings.grievanceOfficerName], ['Email', settings.grievanceOfficerEmail],
-      ['Phone', settings.grievanceOfficerPhone], ['Postal address', settings.grievanceOfficerAddress]
-    ].filter(([, value]) => value);
-    return `<div class="site-heading"><p class="eyebrow">SUPPORT &amp; COMPLAINTS</p><h1>Grievance Officer</h1><p>Use these published details to raise a grievance about the service.</p></div>
-      <section class="site-card">${officer.length ? `<dl class="business-details">${officer.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>` : '<p>Grievance Officer contact details have not been published yet.</p>'}</section>
-      ${policySection('How to submit a grievance', settings.grievanceProcess)}`;
-  }
   if (path === '/faq') {
     return `<div class="site-heading"><p class="eyebrow">HELP CENTRE</p><h1>Frequently Asked Questions</h1><p>Answers use the current plan limits and published payout terms. Earnings depend on tasks being available and approved.</p></div>
       <div class="faq-list">${faqs.map(faq => `<details class="site-card faq-item"><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('')}
@@ -79,7 +70,7 @@ async function loadPage() {
     const path = location.pathname.replace(/\/+$/, '') || '/';
     const titles = {
       '/about': 'About', '/privacy-policy': 'Privacy Policy', '/terms': 'Terms and Conditions',
-      '/refund-policy': 'Refund Policy', '/grievance-officer': 'Grievance Officer',
+      '/refund-policy': 'Refund Policy',
       '/faq': 'Frequently Asked Questions', '/reviews': 'Customer Reviews', '/payouts': 'Payout Records'
     };
     const descriptions = {
@@ -87,7 +78,6 @@ async function loadPage() {
       '/privacy-policy': 'Read the Social Money Nest privacy policy and how personal information is handled.',
       '/terms': 'Read the terms and conditions for Social Money Nest plans, tasks and payouts.',
       '/refund-policy': 'Read the Social Money Nest refund policy and contact details.',
-      '/grievance-officer': 'Contact the Social Money Nest Grievance Officer or submit a grievance.',
       '/faq': 'Direct answers about Social Money Nest safety, withdrawal processing and plan earning limits.',
       '/reviews': 'Read customer ratings and reviews associated with confirmed payouts.',
       '/payouts': 'View confirmed payout records with transaction references partially masked.'

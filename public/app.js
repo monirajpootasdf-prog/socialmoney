@@ -61,7 +61,7 @@ function openAdvertiserAuth(mode) {
   if (!$('#advertiser-login-dialog').open) $('#advertiser-login-dialog').showModal();
 }
 function renderPlans() {
-  $('#plan-cards').innerHTML = config.plans.map((p, i) => `<article class="plan-card ${i === 3 || i === 4 ? 'featured' : ''}"><div class="plan-num">PLAN 0${i + 1}${i === 3 || i === 4 ? ' · POPULAR' : ''}</div><div class="plan-price">${money(p.price)}</div><span class="plan-label">Course + training fee</span><div class="plan-divider"></div><div class="plan-detail"><span>Daily Tasks</span><strong>${p.tasks} tasks</strong></div><div class="plan-detail"><span>Maximum task rewards</span><strong>Up to ${money(p.daily)}/day</strong></div><div class="plan-detail"><span>Withdrawal</span><strong>Within ${config.withdrawalWorkingDays} working days</strong></div>${contact('Contact for Plan', `Hello, I want ${money(p.price)} plan information.`, 'button primary')}</article>`).join('');
+  $('#plan-cards').innerHTML = config.plans.map((p, i) => `<article class="plan-card ${i === 3 || i === 4 ? 'featured' : ''}"><div class="plan-num">PLAN 0${i + 1}${i === 3 || i === 4 ? ' · POPULAR' : ''}</div><div class="plan-price">${money(p.price)}</div><span class="plan-label">PDF guide + online class included</span><div class="plan-divider"></div><div class="plan-detail"><span>Daily task limit</span><strong>Up to ${p.tasks}/day</strong></div><div class="plan-detail"><span>Maximum task rewards</span><strong>Up to ${money(p.daily)}/day</strong></div><div class="plan-detail"><span>Plan-matched jobs</span><strong>Apply when posted</strong></div><div class="plan-detail"><span>Direct referrer's reward*</span><strong>${money(Math.round(p.price * 0.05))} once</strong></div>${contact('Contact for Plan', `Hello, I want ${money(p.price)} plan information.`, 'button primary')}</article>`).join('');
 }
 function jobPaymentLabel(job) {
   return job.payment_timing === 'monthly'
@@ -174,10 +174,6 @@ function adminView() {
       ${siteSettingsField(s,'registrationType','Registration type (MSME/Udyam, GST, Pvt Ltd, LLP, or other)')}${siteSettingsField(s,'registrationNumber','Registration number')}
       ${siteSettingsField(s,'officeAddress','Business / correspondence address',true)}${siteSettingsField(s,'phone','Public phone')}
       ${siteSettingsField(s,'email','Public email')}
-      <h3 class="wide">Grievance Officer contact</h3>
-      ${siteSettingsField(s,'grievanceOfficerName','Officer name')}${siteSettingsField(s,'grievanceOfficerEmail','Officer email')}
-      ${siteSettingsField(s,'grievanceOfficerPhone','Officer phone')}${siteSettingsField(s,'grievanceOfficerAddress','Officer postal address',true)}
-      ${siteSettingsField(s,'grievanceProcess','How to file a grievance and what details to include',true)}
       <h3 class="wide">Training included with enrollment</h3>
       <p class="fineprint wide">Add the real PDF guide and online-class URLs. These links are only shown in signed-in worker accounts; use links with suitable access controls.</p>
       ${siteSettingsField(s,'trainingDescription','Training package description',true)}

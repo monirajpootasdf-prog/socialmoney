@@ -18,6 +18,8 @@ Replace the example values with your own Atlas cluster details. Keep `ADMIN_PASS
 
 Run tests with `npm.cmd test`.
 
+For a disposable local preview that does not require Atlas, run `npm.cmd run preview:local`. It uses an in-memory database, binds to `127.0.0.1`, and resets all preview data when stopped. The command prints a temporary local admin password; it is not a production account. `npm.cmd start` continues to require `MONGODB_URI`.
+
 ## Key and account workflow
 
 1. The admin confirms the course/training payment, selects a plan, and generates one or more registration keys. The enrollment fee covers the PDF guide and online class; task rewards are separate and only credited after completed work is approved. Generated keys are listed in the admin Key history with their status and, after use, the worker's name and mobile number.
@@ -38,7 +40,7 @@ Dashboard income includes registrations, renewals, and approved webinar payments
 
 ## Public website information
 
-The admin's **Website, policies & reviews** tab edits the founder and legal entity details, registration information, public contact details, Grievance Officer details, HTTPS social profile links, training description and PDF/class links, and the Privacy Policy, Terms, Refund Policy, grievance process, and FAQ answers. The public About, policy, Grievance Officer, FAQ, reviews, and payout-record pages read from these settings. Signed-in workers can open configured learning links from **Learning materials**. Add only verified business details and have legal copy reviewed before publishing; blank fields are shown as unpublished rather than filled with invented information. The FAQ page includes FAQ structured data and public pages include Organization structured data based on the saved identity/contact information.
+The admin's **Website, policies & reviews** tab edits the founder and legal entity details, registration information, public contact details, HTTPS social profile links, training description and PDF/class links, and the Privacy Policy, Terms, Refund Policy, and FAQ answers. The public About, policy, FAQ, reviews, and payout-record pages read from these settings. Signed-in workers can open configured learning links from **Learning materials**. Add only verified business details and have legal copy reviewed before publishing; blank fields are shown as unpublished rather than filled with invented information. The FAQ page includes FAQ structured data and public pages include Organization structured data based on the saved identity/contact information.
 
 Public customer reviews are accepted only from a worker account with a confirmed paid withdrawal and do not display the customer's name or account details. Public payout records are created only after the admin marks a withdrawal paid and enters its transaction ID; the full ID stays private. No payment screenshot is published by this feature. Only create tasks that comply with the relevant social platform's rules and clearly describe any sponsored activity; the application does not certify platform-policy or legal compliance.
 

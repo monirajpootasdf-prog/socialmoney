@@ -420,11 +420,14 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const workerTraining = (await request('/api/worker', { cookie: first })).result.training;
   assert.equal(workerTraining.guideUrl, 'https://cdn.example.com/guide.pdf');
   assert.equal(workerTraining.classUrl, 'https://classes.example.com/session');
-  for (const route of ['/about', '/privacy-policy', '/terms', '/refund-policy', '/grievance-officer', '/faq', '/reviews', '/payouts']) {
+  for (const route of ['/about', '/privacy-policy', '/terms', '/refund-policy', '/faq', '/reviews', '/payouts']) {
     const page = await fetch(base + route);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /site-page\.js/);
   }
+  const publicHomePage = await fetch(base);
+  assert.doesNotMatch(await publicHomePage.text(), /grievance-officer|Grievance Officer/);
+  assert.equal((await fetch(base + '/grievance-officer')).status, 404);
   await db.updateOne('users', { id: firstMe.id }, { $set: { balance: 1000 } });
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
   const payoutRequest = (await db.find('withdrawals', { user_id: firstMe.id, status: 'pending' }, { sort: { id: -1 } }))[0];

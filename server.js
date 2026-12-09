@@ -45,10 +45,9 @@ const plans = [
 const defaultSiteSettings = {
   founderName: '', legalEntity: '', registrationType: '', registrationNumber: '',
   officeAddress: '13 Stamford Road, Singapore 178905',
-  phone: '', email: '', grievanceOfficerName: '', grievanceOfficerEmail: '', grievanceOfficerPhone: '',
-  grievanceOfficerAddress: '', socialInstagram: '', socialFacebook: '', socialYoutube: '',
+  phone: '', email: '', socialInstagram: '', socialFacebook: '', socialYoutube: '',
   socialLinkedin: '', socialX: '', trainingDescription: 'The enrollment fee covers a PDF learning guide and an online training class. Task rewards are separate and are credited only after completed tasks are approved. Task availability and earnings are not guaranteed.',
-  trainingGuideUrl: '', trainingClassUrl: '', privacyPolicy: '', terms: '', refundPolicy: '', grievanceProcess: '',
+  trainingGuideUrl: '', trainingClassUrl: '', privacyPolicy: '', terms: '', refundPolicy: '',
   faqSafety: 'The enrollment fee covers the PDF guide and online training class. Task rewards are separate and credited only after completed tasks are approved; task availability and earnings are not guaranteed. Review the published policies before joining, and never share your password, OTP or payment PIN.',
   faqPayout: `Approved withdrawal requests are processed within ${withdrawalWorkingDays} working days. The minimum withdrawal request is ₹1,000. Keep your UPI or bank details accurate and check the Wallet for status.`,
   faqEarnings: 'Published plan limits range from up to ₹20/day on the ₹999 plan to up to ₹1,000/day on the ₹49,999 plan. These are maximums, not guaranteed income: only approved tasks are credited and task availability can vary.',
@@ -56,11 +55,10 @@ const defaultSiteSettings = {
 };
 const siteSettingLimits = {
   founderName: 120, legalEntity: 200, registrationType: 80, registrationNumber: 120, officeAddress: 1000,
-  phone: 40, email: 254, grievanceOfficerName: 120, grievanceOfficerEmail: 254,
-  grievanceOfficerPhone: 40, grievanceOfficerAddress: 1000, socialInstagram: 2048,
+  phone: 40, email: 254, socialInstagram: 2048,
   socialFacebook: 2048, socialYoutube: 2048, socialLinkedin: 2048, socialX: 2048,
   trainingDescription: 2000, trainingGuideUrl: 2048, trainingClassUrl: 2048,
-  privacyPolicy: 20000, terms: 20000, refundPolicy: 20000, grievanceProcess: 10000,
+  privacyPolicy: 20000, terms: 20000, refundPolicy: 20000,
   faqSafety: 2000, faqPayout: 2000, faqEarnings: 2000, faqJoiningFee: 2000
 };
 const socialFields = ['socialInstagram', 'socialFacebook', 'socialYoutube', 'socialLinkedin', 'socialX'];
@@ -95,7 +93,6 @@ function cleanSiteSettings(input) {
     settings[field] = url.href;
   }
   if (settings.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.email)) return null;
-  if (settings.grievanceOfficerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.grievanceOfficerEmail)) return null;
   return settings;
 }
 function siteSettingsValues(record = {}) {
@@ -1495,7 +1492,7 @@ async function createApp(options = {}) {
     res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'public', page));
   });
   app.get([
-    '/about', '/privacy-policy', '/terms', '/refund-policy', '/grievance-officer',
+    '/about', '/privacy-policy', '/terms', '/refund-policy',
     '/faq', '/reviews', '/payouts'
   ], (req, res) => {
     res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, 'public', 'site-page.html'));
