@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: social-money-nest
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: MONGODB_DATABASE
+        value: worknest
+      - key: MONGODB_URI
+        sync: false
+      - key: ADMIN_MOBILE
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: WHATSAPP_NUMBER
+        value: 916269065434
+      - key: APP_ORIGIN
+        sync: false

@@ -90,6 +90,12 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.doesNotMatch(homeHtml, /Admin Login|href="\/admin"/);
   assert.match(homeHtml, /id="job-opportunities"/);
   assert.match(homeHtml, /eligible plan, payment amount/);
+  const publicAppResponse = await fetch(base + '/app.js');
+  assert.equal(publicAppResponse.status, 200);
+  const publicAppScript = await publicAppResponse.text();
+  assert.match(publicAppScript, /Copy link/);
+  assert.match(publicAppScript, /Share link/);
+  assert.match(publicAppScript, /URLSearchParams/);
   assert.equal((await request('/api/jobs')).result.jobs.length, 0);
   assert.equal((await post('/api/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
   const adminLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' });

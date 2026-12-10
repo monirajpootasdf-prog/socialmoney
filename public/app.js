@@ -51,6 +51,9 @@ function openAuth(mode) {
   $('#auth-error').textContent = '';
   if (!$('#auth-dialog').open) $('#auth-dialog').showModal();
 }
+function referralLink(code) {
+  return `${location.origin}/?ref=${encodeURIComponent(code)}`;
+}
 function openAdvertiserAuth(mode) {
   const register = mode === 'register';
   $('#advertiser-login-form').classList.toggle('hidden', register);
@@ -130,7 +133,7 @@ function workerView() {
     ${data.withdrawals.filter(w => w.review).map(customerReviewCard).join('')}
     ${me.expired ? `<div class="alert">Your account is inactive. Reactivation is optional and costs ${money(me.plan * 30 / 100)} (30% of your plan price). This is a renewal charge, not a separate deactivation penalty.<div class="inline">${contact('Contact on WhatsApp', `I want information about optional account renewal for mobile ${me.mobile}.`)}</div><form class="inline" data-form="renew"><input name="key" placeholder="Renewal key" required><button class="button primary">Renew account</button></form></div>` : ''}
     <div class="columns"><div class="panel"><h3>Today's tasks</h3>${data.tasks.length ? data.tasks.map(t => `<div class="item"><div class="item-head"><div><h4>${esc(t.title)}</h4><p>${esc(t.instructions)}</p><span class="list-meta">${money(t.reward)} ${t.screenshot ? ' · Screenshot required' : ''}</span></div>${t.status ? badge(t.status) : ''}</div>${t.link ? `<p><a class="button light" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open task</a></p>` : ''}${t.note ? `<p>Admin: ${esc(t.note)}</p>` : ''}${!t.status && !me.expired ? `<form class="inline" data-form="task" data-id="${t.id}" enctype="multipart/form-data">${t.screenshot ? '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" required>' : '<input type="file" name="screenshot" accept="image/png,image/jpeg,image/webp" aria-label="Optional screenshot">'}<button class="button primary">Submit</button></form>` : ''}</div>`).join('') : empty("No tasks are available today.")}</div>
-    <div class="panel"><h3>Your referral code</h3><p>Share this code when someone registers. You receive 5% of their plan fee directly. If your referral refers someone else, you receive 0.5% of that plan fee, rounded to the nearest rupee.</p><div class="key-result">${esc(me.referral_code)}</div><p class="fineprint">${data.referrals.length} direct team members · Daily status is based on viewing an ad today.</p>${table(['Team member','Joining date','Daily ad status'], data.referrals.map(member => [esc(member.name), esc(shortDate(member.created_at)), `<span class="badge ${member.active ? 'approved' : 'expired'}">${member.active ? 'Active' : 'Inactive'}</span>`]))}</div></div>
+    <div class="panel"><h3>Your referral code</h3><p>Share this link when someone registers. You receive 5% of their plan fee directly. If your referral refers someone else, you receive 0.5% of that plan fee, rounded to the nearest rupee.</p><label>Referral link<input class="key-result" id="referral-link" value="${esc(referralLink(me.referral_code))}" readonly></label><div class="inline"><button type="button" class="button primary" data-action="copy-referral-link">Copy link</button><button type="button" class="button light" data-action="share-referral-link">Share link</button></div><p class="fineprint">${data.referrals.length} direct team members · Daily status is based on viewing an ad today.</p>${table(['Team member','Joining date','Daily ad status'], data.referrals.map(member => [esc(member.name), esc(shortDate(member.created_at)), `<span class="badge ${member.active ? 'approved' : 'expired'}">${member.active ? 'Active' : 'Inactive'}</span>`]))}</div></div>
     ${data.campaigns.length ? `<div class="panel"><h3>Sponsored ads</h3><p class="fineprint">Viewing an ad marks you active for today.</p>${data.campaigns.map(ad => `<article class="campaign-card" data-campaign-id="${ad.id}"><span class="eyebrow">Sponsored · ${esc(ad.business_name)}</span><h3>${esc(ad.headline)}</h3><p>${esc(ad.message)}</p><a class="button light" href="${esc(ad.link)}" target="_blank" rel="noopener noreferrer">View offer ↗</a></article>`).join('')}</div>` : ''}`;
   if (tab === 'wallet') return `<div class="columns"><div class="panel"><h3>Withdrawal request</h3><div class="wallet-balance"><span>Available balance</span><strong>${money(me.balance)}</strong></div><p class="fineprint">Minimum withdrawal: ₹1,000. The amount is reserved from your balance when you request it and returned if the request is declined. Approved requests are processed within ${config.withdrawalWorkingDays} working days.</p><form class="form" data-form="withdraw"><label>Amount (₹)<input type="number" min="1000" step="1" name="amount" required></label><label>Method<select name="method"><option value="UPI">UPI</option><option value="bank">Bank account</option></select></label><label>UPI ID or account number, IFSC, and account name<textarea name="details" maxlength="300" required></textarea></label><button class="button primary">Submit request</button></form></div><div class="panel"><h3>Withdrawal history</h3>${table(['Date','Amount','Status','Note'], data.withdrawals.map(w => [esc(date(w.created_at)), esc(money(w.amount)), badge(w.status), esc(w.note || '—')]))}</div></div>${data.withdrawals.filter(w => w.review_pending).map(payoutReviewForm).join('')}${data.withdrawals.filter(w => w.review).map(customerReviewCard).join('')}<div class="panel"><h3>Earnings history</h3>${table(['Date','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)), esc(l.kind), esc(money(l.amount)), esc(l.note)]))}</div>`;
   if (tab === 'coins') return coinDashboard();
@@ -294,6 +297,42 @@ async function loadDashboard(profile) {
 }
 function formObject(form) { return Object.fromEntries(new FormData(form)); }
 document.addEventListener('click', async event => {
+  if (event.target.closest('[data-action="copy-referral-link"]')) {
+    const link = $('#referral-link');
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link.value);
+      toast('Referral link copied.');
+    } catch {
+      link.select();
+      document.execCommand('copy');
+      toast('Referral link copied.');
+    }
+    return;
+  }
+  if (event.target.closest('[data-action="share-referral-link"]')) {
+    const link = $('#referral-link')?.value;
+    if (!link) return;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Join Social Money Nest',
+          text: 'Join using my referral link:',
+          url: link
+        });
+      } catch (error) {
+        if (error.name !== 'AbortError') toast(error.message);
+      }
+    } else {
+      try {
+        await navigator.clipboard.writeText(link);
+        toast('Sharing is unavailable; referral link copied.');
+      } catch {
+        toast('Please copy the referral link manually.');
+      }
+    }
+    return;
+  }
   const open = event.target.closest('[data-open]');
   if (open) {
     if (open.dataset.open === 'coins') {
@@ -750,5 +789,11 @@ function setupAutoScroll() {
 }
 
 $('#retry-app').addEventListener('click', init);
+const referralCodeFromUrl = new URLSearchParams(location.search).get('ref')?.trim();
+if (referralCodeFromUrl) {
+  openAuth('register');
+  const referralInput = document.querySelector('#register-form input[name="referral"]');
+  if (referralInput) referralInput.value = referralCodeFromUrl;
+}
 init();
 setupFloatingButtons();
