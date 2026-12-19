@@ -74,8 +74,11 @@ function jobPaymentLabel(job) {
 function jobPaymentTimingLabel(job) {
   return `${jobPaymentLabel(job)} · ${job.payment_timing === 'monthly' ? 'Monthly' : 'On completion'}`;
 }
+function jobDescription(value) {
+  return esc(value).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*\*/g, '');
+}
 function publicJobCard(job) {
-  return `<article class="job-card"><div class="eyebrow">Eligible plan · ${money(job.plan)}</div><h3>${esc(job.title)}</h3><p>${esc(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div><button class="button primary" data-public-job-apply="${job.id}">Apply after login</button></article>`;
+  return `<article class="job-card"><div class="eyebrow">Eligible plan · ${money(job.plan)}</div><h3>${esc(job.title)}</h3><p>${jobDescription(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div><button class="button primary" data-public-job-apply="${job.id}">Apply after login</button></article>`;
 }
 function renderPublicJobs() {
   const container = $('#public-jobs-list');
@@ -85,7 +88,7 @@ function renderPublicJobs() {
   else container.innerHTML = publicJobs.map(publicJobCard).join('');
 }
 function workerJobsView() {
-  return `<div class="panel"><h3>Opportunities for your ${money(me.plan)} plan</h3><p class="fineprint">Apply once to a job that matches your plan. Selection and earnings are not guaranteed; payment follows the schedule posted for the described work.</p><div class="job-list">${data.jobs.length ? data.jobs.map(job => `<article class="job-card"><div class="eyebrow">${money(job.plan)} plan · ${badge(job.status)}</div><h3>${esc(job.title)}</h3><p>${esc(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div>${job.application ? `<p>Your application: ${badge(job.application.status)}</p>` : job.status === 'open' ? `<button class="button primary" data-action="apply-job" data-id="${job.id}">Apply for this job</button>` : '<p class="fineprint">Applications are closed.</p>'}</article>`).join('') : empty('There are no opportunities for your plan right now.')}</div></div>`;
+  return `<div class="panel"><h3>Opportunities for your ${money(me.plan)} plan</h3><p class="fineprint">Apply once to a job that matches your plan. Selection and earnings are not guaranteed; payment follows the schedule posted for the described work.</p><div class="job-list">${data.jobs.length ? data.jobs.map(job => `<article class="job-card"><div class="eyebrow">${money(job.plan)} plan · ${badge(job.status)}</div><h3>${esc(job.title)}</h3><p>${jobDescription(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div>${job.application ? `<p>Your application: ${badge(job.application.status)}</p>` : job.status === 'open' ? `<button class="button primary" data-action="apply-job" data-id="${job.id}">Apply for this job</button>` : '<p class="fineprint">Applications are closed.</p>'}</article>`).join('') : empty('There are no opportunities for your plan right now.')}</div></div>`;
 }
 function stat(label, value) { return `<div class="stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`; }
 function empty(message = 'No information available yet.') { return `<p class="fineprint">${esc(message)}</p>`; }
@@ -734,11 +737,6 @@ function setupFloatingButtons() {
       if (/Chat session not found|Invalid chat session/i.test(error.message)) {
         chatId = null;
         localStorage.removeItem('socialMoneyChatId');
-        await ensureChat();
-        if (chatId) {
-          const result = await api(`/api/chat/${encodeURIComponent(chatId)}/messages`);
-          renderMessages(result.messages);
-        }
       } else {
         clearInterval(chatTimer);
       }
@@ -747,28 +745,26 @@ function setupFloatingButtons() {
 
   async function openChat() {
     whatsappPopup.classList.toggle('show');
-    await ensureChat();
     await refreshChat();
     clearInterval(publicChatTimer);
     clearInterval(chatTimer);
     chatTimer = setInterval(refreshChat, 3000);
   }
 
+  // A chat is only created once the visitor sends a message, so page views leave no empty threads.
+  let chatStarting;
   async function ensureChat() {
     if (chatId) return;
-    try {
-      const result = await api('/api/chat/start', 'POST', { name: me?.name || 'Website visitor' });
-      chatId = result.chatId;
-      localStorage.setItem('socialMoneyChatId', chatId);
-    } catch (error) {
-      toast(error.message);
-    }
+    chatStarting ||= api('/api/chat/start', 'POST', { name: me?.name || 'Website visitor' })
+      .then(result => {
+        chatId = result.chatId;
+        localStorage.setItem('socialMoneyChatId', chatId);
+      })
+      .finally(() => { chatStarting = null; });
+    await chatStarting;
   }
 
-  ensureChat().then(() => {
-    clearInterval(publicChatTimer);
-    publicChatTimer = setInterval(refreshChat, 3000);
-  });
+  publicChatTimer = setInterval(refreshChat, 3000);
 
   whatsappBtn.addEventListener('click', openChat);
   
@@ -782,12 +778,14 @@ function setupFloatingButtons() {
   chatForm.addEventListener('submit', async event => {
     event.preventDefault();
     const message = chatInput.value.trim();
-    if (!chatId || !message) return;
+    if (!message) return;
     chatInput.value = '';
     try {
+      await ensureChat();
       await api(`/api/chat/${encodeURIComponent(chatId)}/messages`, 'POST', { message });
       await refreshChat();
     } catch (error) {
+      if (!chatInput.value) chatInput.value = message;
       toast(error.message);
     }
   });

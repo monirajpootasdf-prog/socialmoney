@@ -8,7 +8,8 @@ const names = [
   'advertiser_campaigns', 'advertiser_transactions', 'password_reset_requests',
   'chat_threads', 'chat_messages', 'site_settings', 'customer_reviews', 'payout_proofs',
   'coin_keys', 'coin_transactions', 'coin_price_history', 'jobs', 'job_applications',
-  'advertiser_registration_keys', 'advertiser_balance_keys', 'withdrawal_complaints'
+  'advertiser_registration_keys', 'advertiser_balance_keys', 'withdrawal_complaints',
+  'submission_screenshots'
 ];
 
 function normalizeMongoUri(value) {
@@ -152,7 +153,8 @@ async function createMongoStore(uri, databaseName = 'worknest') {
     ['coin_price_history', { date: 1, id: -1 }, {}],
     ['job_applications', { job_id: 1, user_id: 1 }, { unique: true }],
     ['job_applications', { user_id: 1, id: -1 }, {}],
-    ['withdrawal_complaints', { withdrawal_id: 1 }, { unique: true }]
+    ['withdrawal_complaints', { withdrawal_id: 1 }, { unique: true }],
+    ['submission_screenshots', { file: 1 }, { unique: true }]
   ];
   try {
     await Promise.all(indexes.map(([name, key, options]) => database.collection(name).createIndex(key, options)));

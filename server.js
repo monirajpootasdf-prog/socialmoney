@@ -268,14 +268,23 @@ async function createApp(options = {}) {
     }
     next();
   });
-  const attempts = new Map();
-  function rateLimit(req, res, next) {
-    const key = req.ip;
-    const current = attempts.get(key);
-    if (!current || current.until < Date.now()) attempts.set(key, { count: 1, until: Date.now() + 15 * 60000 });
-    else if (++current.count > 30) return res.status(429).json({ error: 'Too many attempts. Please try again in 15 minutes.' });
-    next();
+  function createRateLimit(max) {
+    const attempts = new Map();
+    return (req, res, next) => {
+      // Render's proxy hides the visitor address from req.ip; Cloudflare, in front of Render, sets this header itself.
+      const key = (process.env.RENDER && req.get('cf-connecting-ip')) || req.ip;
+      const current = attempts.get(key);
+      if (!current || current.until < Date.now()) {
+        for (const [oldKey, entry] of attempts) if (entry.until < Date.now()) attempts.delete(oldKey);
+        attempts.set(key, { count: 1, until: Date.now() + 15 * 60000 });
+      } else if (++current.count > max) return res.status(429).json({ error: 'Too many attempts. Please try again in 15 minutes.' });
+      next();
+    };
   }
+  const rateLimit = createRateLimit(30);
+  // Generous, because many mobile visitors can share one address.
+  const chatStartLimit = createRateLimit(30);
+  const chatMessageLimit = createRateLimit(150);
   async function auth(req, res, next) {
     const cookie = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith('session='));
     const session = cookie && cookie.slice(8);
@@ -777,11 +786,12 @@ async function createApp(options = {}) {
     if (req.file && !['image/png', 'image/jpeg', 'image/webp'].includes(req.file.mimetype)) return res.status(400).json({ error: 'Upload a PNG, JPEG, or WebP file.' });
     const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
     const file = req.file ? `${token()}.${extensions[req.file.mimetype]}` : null;
-    if (file) fs.writeFileSync(path.join(dir, file), req.file.buffer, { flag: 'wx' });
+    // Kept in the database because the host's disk is wiped on every restart or deploy.
+    if (file) await db.insert('submission_screenshots', { file, data: req.file.buffer, created_at: now() });
     try {
       await db.insert('submissions', { task_id: task.id, user_id: req.user.id, screenshot: file, status: 'pending', note: '', submitted_at: now() });
     } catch (error) {
-      if (file) fs.unlinkSync(path.join(dir, file));
+      if (file) await db.deleteOne('submission_screenshots', { file });
       throw error;
     }
     res.json({ ok: true });
@@ -873,7 +883,7 @@ async function createApp(options = {}) {
     await db.insert('webinar_requests', { webinar_id: webinarId, user_id: req.user.id, status: 'pending', created_at: now() });
     res.json({ ok: true });
   });
-  app.post('/api/chat/start', async (req, res) => {
+  app.post('/api/chat/start', chatStartLimit, async (req, res) => {
     const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 100) : '';
     const threadId = token();
     const createdAt = now();
@@ -891,7 +901,7 @@ async function createApp(options = {}) {
     const messages = await db.find('chat_messages', { chat_id: chatId }, { sort: { id: 1 } });
     res.json({ messages: messages.map(({ sender, text, created_at }) => ({ sender, text, created_at })) });
   });
-  app.post('/api/chat/:chatId/messages', async (req, res) => {
+  app.post('/api/chat/:chatId/messages', chatMessageLimit, async (req, res) => {
     const chatId = req.params.chatId;
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
     if (!/^[A-Za-z0-9_-]{20,64}$/.test(chatId) || !text(message, 1000)) return res.status(400).json({ error: 'Enter a valid message.' });
@@ -1396,7 +1406,16 @@ async function createApp(options = {}) {
   app.get('/api/admin/submissions/:id/screenshot', auth, admin, async (req, res) => {
     const submission = await db.findOne('submissions', { id: Number(req.params.id) });
     if (!submission?.screenshot) return res.status(404).json({ error: 'Screenshot not found.' });
-    res.set('Content-Disposition', 'inline').sendFile(path.join(dir, submission.screenshot));
+    res.set('Content-Disposition', 'inline');
+    const stored = await db.findOne('submission_screenshots', { file: submission.screenshot });
+    if (stored) {
+      const data = Buffer.isBuffer(stored.data) ? stored.data : Buffer.from(stored.data.value());
+      return res.type(path.extname(submission.screenshot)).send(data);
+    }
+    // Screenshots submitted before database storage may still be on disk.
+    const oldFile = path.join(dir, submission.screenshot);
+    if (!fs.existsSync(oldFile)) return res.status(404).json({ error: 'Screenshot not found.' });
+    res.sendFile(oldFile);
   });
   app.post('/api/admin/withdrawals/:id', auth, admin, async (req, res) => {
     const { status, note = '', transaction_id: transactionId } = req.body;

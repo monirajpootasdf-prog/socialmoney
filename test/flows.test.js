@@ -373,6 +373,8 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(screenshotPreview.status, 200);
   assert.match(screenshotPreview.headers.get('content-type'), /image\/png/);
   assert.equal(screenshotPreview.headers.get('content-disposition'), 'inline');
+  assert.equal(await screenshotPreview.text(), 'image');
+  assert.deepEqual(fs.readdirSync(dir), []);
   assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved' }, admin)).status, 200);
   assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved' }, admin)).status, 400);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 200);
