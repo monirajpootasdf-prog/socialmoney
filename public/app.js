@@ -657,6 +657,7 @@ document.addEventListener('submit', async event => {
     toast('Saved successfully.');
   } catch (error) {
     if (form.closest('#auth-dialog')) $('#auth-error').textContent = error.message;
+    else if (form.closest('#advertiser-login-dialog')) $('#advertiser-error').textContent = error.message;
     else toast(error.message);
   } finally { if (submit) submit.disabled = false; }
 });
