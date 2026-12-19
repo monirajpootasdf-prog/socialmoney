@@ -181,6 +181,8 @@ function chatAnswer(message) {
     return 'Agar 10 consecutive 24-hour periods me koi task approve na ho to account inactive ho sakta hai. Account dobara activate karna aapki choice hai; renewal charge plan price ka 30% hai. Ye alag deactivation penalty nahi hai.';
   if (/forgot password|password bhool|reset password|password reset|naya password/.test(lower))
     return 'Login popup me “Forgot password?” par click karke registered 10-digit mobile number submit karein. No automated OTP hai. Support verify karke admin se temporary password dilwaye ga; login ke baad password change zaroor karein.';
+  if (/advertiser.*(key|register)|key.*advertiser|advertis/.test(lower))
+    return 'Advertiser registration ke liye payment WhatsApp par confirm karayein; admin payment verify karke unique one-time registration key dega. Ad wallet me balance jodne ke liye bhi payment verify hone ke baad admin se one-time balance key lein. Har approved ad ₹199 me 24 hours chalega aur amount advertiser balance se deduct hoga.';
   if (/registration key|register key|key kase|key kaise|key mil|key purchase|key lena|key kharid|key chahiye|to inke kaise lu|inke kaise lu|inko kaise lu|plan.*(key|key.*plan)|plan.*(kaise|kahan|kahan se)|kaise (lu|lunga|khareed|purchase|buy)|kahan se lu|kahan se mile/.test(lower))
     return 'Registration key lene ke liye apni plan card par “Contact for Plan” button par click karein; WhatsApp chat open hoga. Wahan support se bat karein aur payment confirm karne ke baad registration key purchase kar sakte hain. Agar instant reply na aaye, thodi der wait karein—support key purchase ke liye reply karega.';
   if (/password|login|account|register|registration|key|id ban/.test(lower))
@@ -191,8 +193,8 @@ function chatAnswer(message) {
     return 'Daily tasks worker dashboard se open aur submit karein. Reward tabhi credit hota hai jab admin submission approve kare. Rejected submission resubmit nahi ho sakti.';
   if (/webinar|meeting|session|99/.test(lower))
     return 'Webinar payment ₹99 hai. WhatsApp par payment pehle karein, phir dashboard se payment confirmation request submit karein. Admin approval ke baad webinar link aapke dashboard me dikhega.';
-  if (/advertis|advertiser|sponsored|campaign|199/.test(lower))
-    return 'Advertiser ID free hai. Login ke baad WhatsApp se balance top-up request karein; payment admin confirm karke balance add karega. Har approved ad ₹199 me 24 hours chalega aur amount advertiser balance se deduct hoga.';
+  if (/sponsored|campaign|199/.test(lower))
+    return 'Advertiser ad ₹199 me 24 hours chalega, aur approval ke baad amount advertiser ad-wallet balance se deduct hota hai.';
   if (/block|deleted account|remove account|session|logout|logged/.test(lower))
     return 'Admin worker ko block ya remove kar sakta hai. Blocked/deleted account ki current sessions revoke hoti hain. Financial aur task history safe rakhi ja sakti hai.';
   if (/plan|price|fees|fee|package|rate/.test(lower))
@@ -313,18 +315,21 @@ async function createApp(options = {}) {
     const coin = await coinPriceInfo(db);
     res.json({
       plans, whatsapp, withdrawalWorkingDays, coinPrice: coin.price,
-      coinPriceChange: coin.dailyChange, coinPriceChangePercent: coin.dailyChangePercent
+      coinPriceChange: coin.dailyChange, coinPriceChangePercent: coin.dailyChangePercent,
+      payoutNotice: (await db.count('withdrawal_complaints', { status: 'verified' })) > 0
     });
   });
   app.get('/api/public/site', async (req, res) => {
     const savedSettings = await db.findOne('site_settings', { id: 1 });
     const settings = publicSiteSettings(savedSettings || {});
-    const [reviews, proofs] = await Promise.all([
+    const [reviews, proofs, verifiedPayoutComplaints] = await Promise.all([
       db.find('customer_reviews', { status: 'published' }, { sort: { created_at: -1 }, limit: 100 }),
-      db.find('payout_proofs', {}, { sort: { paid_at: -1 }, limit: 100 })
+      db.find('payout_proofs', {}, { sort: { paid_at: -1 }, limit: 100 }),
+      db.count('withdrawal_complaints', { status: 'verified' })
     ]);
     res.json({
       settings,
+      payoutNotice: verifiedPayoutComplaints > 0,
       faqs: [
         { question: 'Kya ye safe hai?', answer: settings.faqSafety },
         { question: 'Payout kitne din mein milta hai?', answer: settings.faqPayout },
@@ -416,12 +421,16 @@ async function createApp(options = {}) {
       const ref = referral ? await tx.findOne('users', { referral_code: referral.trim(), role: 'worker' }) : null;
       if (referral && !ref) return { error: 'The referral code is invalid.' };
       const created = now();
+      const consumedKey = await tx.updateOne('registration_keys', {
+        id: registrationKey.id, kind: 'registration', used_at: { $exists: false }
+      }, { $set: { used_at: created } });
+      if (!consumedKey.matchedCount) return { error: 'The key is invalid or has already been used.' };
       const user = await tx.insert('users', {
         mobile, name: name.trim(), password: passwordHash(password), role: 'worker', plan: registrationKey.plan, balance: 0, coin_balance: 0,
         referral_code: crypto.randomBytes(6).toString('hex').toUpperCase(), referred_by: ref ? ref.id : null,
         last_activity: created, notice: '', blocked: false, created_at: created
       });
-      await tx.updateOne('registration_keys', { id: registrationKey.id }, { $set: { used_at: created, user_id: user.id } });
+      await tx.updateOne('registration_keys', { id: registrationKey.id }, { $set: { user_id: user.id } });
       await tx.insert('ledger', { user_id: user.id, kind: 'income', amount: registrationKey.plan * 100, note: 'Plan registration', created_at: created });
       if (ref) {
         const commission = Math.round(registrationKey.plan * 0.05);
@@ -465,15 +474,37 @@ async function createApp(options = {}) {
     res.json({ role: 'advertiser' });
   });
   app.post('/api/advertiser/register', rateLimit, async (req, res) => {
-    const { business_name, email, phone, password } = req.body;
+    const { business_name, email, phone, password, key } = req.body;
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    if (!text(business_name, 100) || !text(normalizedEmail, 100) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || !/^\d{10}$/.test(phone || '') || !strongWorkerPassword(password)) return res.status(400).json({ error: 'Enter a valid business name, email, 10-digit phone, and strong password.' });
+    if (!text(business_name, 100) || !text(normalizedEmail, 100) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || !/^\d{10}$/.test(phone || '') || !strongWorkerPassword(password) || !text(key, 100)) return res.status(400).json({ error: 'Enter a valid business name, email, 10-digit phone, strong password, and advertiser registration key.' });
     if (await db.findOne('advertisers', { email: normalizedEmail })) return res.status(409).json({ error: 'This email is already registered.' });
-    await db.insert('advertisers', {
-      email: normalizedEmail, business_name: business_name.trim(), phone,
-      password: passwordHash(password), created_at: now(), status: 'verified', balance: 0
-    });
-    res.json({ ok: true, message: 'Free advertiser account created. Add balance before submitting ads.' });
+    let result;
+    try {
+      result = await db.transaction(async tx => {
+        const registrationKey = await tx.findOne('advertiser_registration_keys', {
+          key_hash: hash(key.trim()), used_at: { $exists: false }
+        });
+        if (!registrationKey) return { error: 'The advertiser key is invalid or has already been used.' };
+        const created = now();
+        const consumedKey = await tx.updateOne('advertiser_registration_keys', {
+          id: registrationKey.id, used_at: { $exists: false }
+        }, { $set: { used_at: created } });
+        if (!consumedKey.matchedCount) return { error: 'The advertiser key is invalid or has already been used.' };
+        const advertiser = await tx.insert('advertisers', {
+          email: normalizedEmail, business_name: business_name.trim(), phone,
+          password: passwordHash(password), created_at: created, status: 'verified', balance: 0
+        });
+        await tx.updateOne('advertiser_registration_keys', { id: registrationKey.id }, {
+          $set: { advertiser_id: advertiser.id }
+        });
+        return { ok: true };
+      });
+    } catch (error) {
+      if (error?.code === 11000) return res.status(409).json({ error: 'This email is already registered.' });
+      throw error;
+    }
+    if (result.error) return res.status(400).json(result);
+    res.json({ ok: true, message: 'Advertiser account created with the verified one-time key. Use a wallet balance key to add ad funds.' });
   });
   app.post('/api/password', auth, async (req, res) => {
     const { current, password } = req.body;
@@ -507,6 +538,8 @@ async function createApp(options = {}) {
     const submissionByTask = new Map(submissions.map(submission => [submission.task_id, submission]));
     const ledger = await db.find('ledger', { user_id: user.id, kind: { $ne: 'income' } }, { sort: byIdDesc, limit: 100 });
     const withdrawals = await db.find('withdrawals', { user_id: user.id }, { sort: byIdDesc, limit: 100 });
+    const withdrawalComplaints = await db.find('withdrawal_complaints', { user_id: user.id });
+    const complaintByWithdrawal = new Map(withdrawalComplaints.map(complaint => [complaint.withdrawal_id, complaint]));
     const customerReviews = await db.find('customer_reviews', { user_id: user.id });
     const publishedReviews = customerReviews.filter(review =>
       review.status === 'published' || (review.status === 'hidden' && review.removed_by !== review.user_id)
@@ -535,6 +568,11 @@ async function createApp(options = {}) {
       withdrawals: withdrawals.map(({ id, amount, method, status, note, created_at }) => ({
         id, amount, method, status, note, created_at,
         review_pending: status === 'paid' && !reviewedWithdrawalIds.has(id),
+        complaint: complaintByWithdrawal.has(id) ? {
+          status: complaintByWithdrawal.get(id).status,
+          message: complaintByWithdrawal.get(id).message,
+          created_at: complaintByWithdrawal.get(id).created_at
+        } : null,
         review: reviewByWithdrawal.has(id) ? {
           id: reviewByWithdrawal.get(id).id,
           rating: reviewByWithdrawal.get(id).rating,
@@ -668,20 +706,40 @@ async function createApp(options = {}) {
       }))
     });
   });
+  app.post('/api/advertiser/redeem-balance-key', auth, async (req, res) => {
+    if (req.user.role !== 'advertiser') return res.status(403).json({ error: 'Advertiser access only.' });
+    if (!text(req.body.key, 100)) return res.status(400).json({ error: 'Enter a valid advertiser wallet key.' });
+    const result = await db.transaction(async tx => {
+      const advertiser = await tx.findOne('advertisers', { id: req.user.advertiser_id, status: 'verified' });
+      if (!advertiser) return { error: 'The advertiser account is unavailable.' };
+      const balanceKey = await tx.findOne('advertiser_balance_keys', {
+        key_hash: hash(req.body.key.trim()), used_at: { $exists: false }
+      });
+      if (!balanceKey) return { error: 'The wallet key is invalid or has already been used.' };
+      if (!integer(balanceKey.amount) || balanceKey.amount < 1 || !Number.isSafeInteger((advertiser.balance || 0) + balanceKey.amount)) {
+        return { error: 'This wallet key cannot be credited. Contact support.' };
+      }
+      const timestamp = now();
+      const consumedKey = await tx.updateOne('advertiser_balance_keys', {
+        id: balanceKey.id, used_at: { $exists: false }
+      }, { $set: { used_at: timestamp, advertiser_id: advertiser.id } });
+      if (!consumedKey.matchedCount) return { error: 'The wallet key is invalid or has already been used.' };
+      const credited = await tx.updateOne('advertisers', { id: advertiser.id, status: 'verified' }, {
+        $inc: { balance: balanceKey.amount }
+      });
+      if (!credited.matchedCount) throw new Error('Advertiser balance credit failed while redeeming a wallet key.');
+      await tx.insert('advertiser_transactions', {
+        advertiser_id: advertiser.id, type: 'topup-key', amount: balanceKey.amount,
+        status: 'approved', key_id: balanceKey.id, created_at: timestamp
+      });
+      return { ok: true, balance: (advertiser.balance || 0) + balanceKey.amount, amount: balanceKey.amount };
+    });
+    if (result.error) return res.status(400).json(result);
+    res.json(result);
+  });
   app.post('/api/advertiser/topups', auth, async (req, res) => {
     if (req.user.role !== 'advertiser') return res.status(403).json({ error: 'Advertiser access only.' });
-    const amount = Number(req.body.amount);
-    if (!integer(amount) || amount < advertiserAdPrice || amount > 1000000) {
-      return res.status(400).json({ error: `Add between ₹${advertiserAdPrice} and ₹1,000,000 per top-up request.` });
-    }
-    const transaction = await db.insert('advertiser_transactions', {
-      advertiser_id: req.user.advertiser_id, type: 'topup', amount,
-      status: 'pending', created_at: now()
-    });
-    res.json({
-      ok: true, requestId: transaction.id,
-      message: 'Top-up request submitted. Pay via WhatsApp; balance is added after admin confirms payment.'
-    });
+    res.status(410).json({ error: 'Direct top-up requests are no longer available. Ask the administrator for a wallet key after payment is confirmed.' });
   });
   app.post('/api/advertiser/campaigns', auth, async (req, res) => {
     if (req.user.role !== 'advertiser') return res.status(403).json({ error: 'Advertiser access only.' });
@@ -740,6 +798,33 @@ async function createApp(options = {}) {
     });
     if (!result) return res.status(400).json({ error: 'Insufficient balance.' });
     res.json({ ok: true });
+  });
+  app.post('/api/withdrawals/:id/complaint', auth, worker, async (req, res) => {
+    const withdrawalId = Number(req.params.id);
+    const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    if (!Number.isSafeInteger(withdrawalId) || withdrawalId < 1 || !text(message, 1000) || message.length < 10) {
+      return res.status(400).json({ error: 'Describe the payout issue in 10–1,000 characters.' });
+    }
+    const result = await db.transaction(async tx => {
+      const withdrawal = await tx.findOne('withdrawals', {
+        id: withdrawalId, user_id: req.user.id, status: { $in: ['pending', 'paid'] }
+      });
+      if (!withdrawal) return { status: 404, error: 'A report can only be filed for your pending or paid withdrawal.' };
+      if (await tx.findOne('withdrawal_complaints', { withdrawal_id: withdrawal.id })) {
+        return { status: 409, error: 'A payout issue report already exists for this withdrawal.' };
+      }
+      const created = now();
+      const complaint = await tx.insert('withdrawal_complaints', {
+        withdrawal_id: withdrawal.id, user_id: req.user.id, message,
+        status: 'pending', created_at: created
+      });
+      return { complaintId: complaint.id };
+    }).catch(error => {
+      if (error?.code === 11000) return { status: 409, error: 'A payout issue report already exists for this withdrawal.' };
+      throw error;
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.status(201).json({ ok: true, complaintId: result.complaintId });
   });
   app.post('/api/reviews', auth, worker, async (req, res) => {
     const withdrawalId = Number(req.body.withdrawal_id);
@@ -880,10 +965,13 @@ async function createApp(options = {}) {
     const tasks = await db.find('tasks');
     const submissions = await db.find('submissions', {}, { sort: byIdDesc, limit: 300 });
     const withdrawals = await db.find('withdrawals', {}, { sort: byIdDesc, limit: 300 });
+    const withdrawalComplaints = await db.find('withdrawal_complaints', {}, { sort: byIdDesc, limit: 500 });
     const webinars = await db.find('webinars', {}, { sort: byIdDesc });
     const webinarRequests = await db.find('webinar_requests', {}, { sort: byIdDesc, limit: 300 });
     const keys = await db.find('registration_keys', {}, { sort: byIdDesc });
     const coinKeys = await db.find('coin_keys', {}, { sort: byIdDesc });
+    const advertiserRegistrationKeys = await db.find('advertiser_registration_keys', {}, { sort: byIdDesc });
+    const advertiserBalanceKeys = await db.find('advertiser_balance_keys', {}, { sort: byIdDesc });
     const coinTransactions = await db.find('coin_transactions', {}, { sort: byIdDesc, limit: 500 });
     const advertisers = await db.find('advertisers', {}, { sort: byIdDesc });
     const campaigns = await db.find('advertiser_campaigns', {}, { sort: byIdDesc });
@@ -950,6 +1038,15 @@ async function createApp(options = {}) {
       const user = usersById.get(withdrawal.user_id);
       return user ? { ...withdrawal, name: user.name, mobile: user.mobile, plan: user.plan } : null;
     }).filter(Boolean);
+    const withdrawalComplaintsWithRefs = (await Promise.all(withdrawalComplaints.map(async complaint => {
+      const withdrawal = await db.findOne('withdrawals', { id: complaint.withdrawal_id });
+      const user = usersById.get(complaint.user_id);
+      return withdrawal && user ? {
+        id: complaint.id, withdrawal_id: withdrawal.id, amount: withdrawal.amount,
+        withdrawal_status: withdrawal.status, name: user.name, mobile: user.mobile,
+        message: complaint.message, status: complaint.status, created_at: complaint.created_at
+      } : null;
+    }))).filter(Boolean);
     const keysWithRefs = keys.map(key => {
       const user = usersById.get(key.user_id);
       const advertiser = advertisers.find(item => item.id === key.advertiser_id);
@@ -965,6 +1062,22 @@ async function createApp(options = {}) {
         id: key.id, coins: key.coins, price_per_coin: Number.isSafeInteger(key.price_per_coin) ? key.price_per_coin : defaultCoinPrice,
         created_at: key.created_at,
         used_at: key.used_at || null, name: user?.name || null, mobile: user?.mobile || null
+      };
+    });
+    const advertiserRegistrationKeysWithRefs = advertiserRegistrationKeys.map(key => {
+      const advertiser = advertisers.find(item => item.id === key.advertiser_id);
+      return {
+        id: key.id, key: key.key_text, amount: key.amount, created_at: key.created_at,
+        used_at: key.used_at || null, business_name: advertiser?.business_name || null,
+        email: advertiser?.email || null
+      };
+    });
+    const advertiserBalanceKeysWithRefs = advertiserBalanceKeys.map(key => {
+      const advertiser = advertisers.find(item => item.id === key.advertiser_id);
+      return {
+        id: key.id, key: key.key_text, amount: key.amount, created_at: key.created_at,
+        used_at: key.used_at || null, business_name: advertiser?.business_name || null,
+        email: advertiser?.email || null
       };
     });
     const coinTransactionsWithRefs = coinTransactions.map(entry => ({
@@ -994,8 +1107,11 @@ async function createApp(options = {}) {
         transactionId: transaction_id
       })),
       keys: keysWithRefs, coinKeys: coinKeysWithRefs, coinTransactions: coinTransactionsWithRefs,
+      advertiserRegistrationKeys: advertiserRegistrationKeysWithRefs,
+      advertiserBalanceKeys: advertiserBalanceKeysWithRefs,
       tasks: sortedByDate(allTasks, 'date').slice(0, 200),
       submissions: submissionsWithRefs.filter(Boolean), withdrawals: withdrawalsWithRefs, webinars,
+      withdrawalComplaints: withdrawalComplaintsWithRefs,
       webinarRequests: requestsWithRefs, ledger: ledgerWithRefs, chats,
       jobs,
       jobApplications: jobApplications.map(application => {
@@ -1061,6 +1177,38 @@ async function createApp(options = {}) {
     });
     res.json({ key: keys.length === 1 ? keys[0].key : undefined, keys, count: keys.length, amount: kind === 'renewal' ? plan.price * 30 / 100 : plan.price });
   });
+  app.post('/api/admin/advertiser-registration-keys', auth, admin, async (req, res) => {
+    const amount = Number(req.body.amount);
+    if (!integer(amount) || amount < 1 || amount > 1000000) {
+      return res.status(400).json({ error: 'Enter the verified advertiser registration payment amount (₹1–₹1,000,000).' });
+    }
+    const key = token();
+    const timestamp = now();
+    await db.insert('advertiser_registration_keys', {
+      key_hash: hash(key), key_text: key, amount, created_by: req.user.id,
+      payment_confirmed_at: timestamp, created_at: timestamp
+    });
+    res.status(201).json({ key, amount });
+  });
+  app.post('/api/admin/advertiser-balance-keys', auth, admin, async (req, res) => {
+    const amount = Number(req.body.amount);
+    const count = Number(req.body.count ?? 1);
+    if (!integer(amount) || amount < 1 || amount > 1000000 || !integer(count) || count < 1 || count > 100) {
+      return res.status(400).json({ error: 'Choose a wallet amount from ₹1 to ₹1,000,000 and 1–100 keys.' });
+    }
+    const keys = [];
+    const timestamp = now();
+    await db.transaction(async tx => {
+      for (let index = 0; index < count; index++) {
+        const key = token();
+        await tx.insert('advertiser_balance_keys', {
+          key_hash: hash(key), key_text: key, amount, created_by: req.user.id, created_at: timestamp
+        });
+        keys.push({ key });
+      }
+    });
+    res.status(201).json({ keys, count, amount });
+  });
   app.post('/api/admin/coin-keys', auth, admin, async (req, res) => {
     const coins = Number(req.body.coins);
     const count = Number(req.body.count ?? 1);
@@ -1091,7 +1239,7 @@ async function createApp(options = {}) {
   });
   app.post('/api/admin/advertiser-topups/:id', auth, admin, async (req, res) => {
     const { status } = req.body;
-    if (!['approved', 'rejected'].includes(status)) return res.status(400).json({ error: 'Choose approve or reject for this top-up.' });
+    if (status !== 'rejected') return res.status(400).json({ error: 'Legacy top-up requests cannot credit the wallet directly. Verify payment and issue a one-time balance key instead.' });
     const result = await db.transaction(async tx => {
       const topup = await tx.findOne('advertiser_transactions', {
         id: Number(req.params.id), type: 'topup', status: 'pending'
@@ -1104,12 +1252,6 @@ async function createApp(options = {}) {
         $set: { status, reviewed_at: reviewedAt, reviewed_by: req.user.id }
       });
       if (!updated.matchedCount) return null;
-      if (status === 'approved') {
-        const credited = await tx.updateOne('advertisers', { id: advertiser.id, status: 'verified' }, {
-          $inc: { balance: topup.amount }
-        });
-        if (!credited.matchedCount) throw new Error('Advertiser balance credit failed during top-up approval.');
-      }
       return { ok: true };
     });
     if (!result) return res.status(404).json({ error: 'Pending top-up request not found or already reviewed.' });
@@ -1293,6 +1435,33 @@ async function createApp(options = {}) {
     });
     if (!result) return res.status(400).json({ error: 'Request not found or already reviewed.' });
     res.json({ ok: true });
+  });
+  app.post('/api/admin/withdrawal-complaints/:id', auth, admin, async (req, res) => {
+    const complaintId = Number(req.params.id);
+    const { status } = req.body;
+    if (!Number.isSafeInteger(complaintId) || complaintId < 1
+      || !['verified', 'dismissed', 'resolved'].includes(status)) {
+      return res.status(400).json({ error: 'Choose a valid payout issue report and status.' });
+    }
+    const complaint = await db.findOne('withdrawal_complaints', { id: complaintId });
+    if (!complaint) return res.status(404).json({ error: 'Payout issue report not found.' });
+    const allowed = complaint.status === 'pending'
+      ? ['verified', 'dismissed', 'resolved']
+      : complaint.status === 'verified' ? ['resolved'] : [];
+    if (!allowed.includes(status)) return res.status(409).json({ error: 'This payout issue report has already been reviewed.' });
+    const timestamp = now();
+    const changes = {
+      status,
+      reviewed_at: timestamp,
+      reviewed_by: req.user.id
+    };
+    if (status === 'verified') changes.verified_at = timestamp;
+    if (status === 'resolved') changes.resolved_at = timestamp;
+    const result = await db.updateOne('withdrawal_complaints', {
+      id: complaintId, status: complaint.status
+    }, { $set: changes });
+    if (!result.matchedCount) return res.status(409).json({ error: 'This payout issue report changed; refresh and try again.' });
+    res.json({ ok: true, payoutNotice: (await db.count('withdrawal_complaints', { status: 'verified' })) > 0 });
   });
   app.post('/api/admin/customer-reviews/:id/delete', auth, admin, async (req, res) => {
     const result = await db.updateOne('customer_reviews', { id: Number(req.params.id), status: 'published' }, {

@@ -279,22 +279,39 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(referralRows[0].created_at !== undefined, true);
   assert.equal(referralRows[0].active, false);
   assert.equal((await post('/api/admin/keys', { kind: 'advertiser' }, admin)).status, 400);
+  assert.equal((await post('/api/admin/advertiser-registration-keys', { amount: 0 }, admin)).status, 400);
+  const advertiserRegistrationKey = await post('/api/admin/advertiser-registration-keys', { amount: 499 }, admin);
+  assert.equal(advertiserRegistrationKey.status, 201);
+  assert.equal(advertiserRegistrationKey.result.amount, 499);
   const advertiserRegistration = await post('/api/advertiser/register', {
     business_name: 'Example Business', email: 'ads@example.com', phone: '9333333333',
-    password: 'AdvertiserPass123!'
+    password: 'AdvertiserPass123!', key: advertiserRegistrationKey.result.key
   });
   assert.equal(advertiserRegistration.status, 200);
-  assert.match(advertiserRegistration.result.message, /Free advertiser account/);
+  assert.match(advertiserRegistration.result.message, /verified one-time key/);
   assert.equal((await post('/api/advertiser/register', {
     business_name: 'Another Business', email: 'ads@example.com', phone: '9444444444',
-    password: 'AdvertiserPass123!'
+    password: 'AdvertiserPass123!', key: 'any-key'
   })).status, 409);
+  assert.equal((await post('/api/advertiser/register', {
+    business_name: 'Another Business', email: 'other-ads@example.com', phone: '9444444444',
+    password: 'AdvertiserPass123!', key: advertiserRegistrationKey.result.key
+  })).status, 400);
+  const advertiserRegistrationHistory = (await request('/api/admin', { cookie: admin })).result.advertiserRegistrationKeys;
+  assert.equal(advertiserRegistrationHistory[0].amount, 499);
+  assert.equal(advertiserRegistrationHistory[0].email, 'ads@example.com');
+  assert.ok(advertiserRegistrationHistory[0].used_at);
   const advertiserLogin = await post('/api/advertiser/login', { email: 'ads@example.com', password: 'AdvertiserPass123!' });
   assert.equal(advertiserLogin.status, 200);
   const advertiser = advertiserLogin.cookie;
   assert.equal((await request('/api/me', { cookie: advertiser })).result.role, 'advertiser');
   assert.equal((await post('/api/coins/redeem-key', { key: coinKeyBatch.result.keys[1].key }, advertiser)).status, 403);
   assert.equal((await request('/api/advertiser/campaigns', { cookie: advertiser })).result.balance, 0);
+  assert.equal((await post('/api/admin/advertiser-balance-keys', { amount: 0, count: 1 }, admin)).status, 400);
+  const advertiserBalanceKey = await post('/api/admin/advertiser-balance-keys', { amount: 500, count: 1 }, admin);
+  assert.equal(advertiserBalanceKey.status, 201);
+  assert.equal((await post('/api/advertiser/redeem-balance-key', { key: advertiserBalanceKey.result.keys[0].key }, first)).status, 403);
+  assert.equal((await post('/api/advertiser/redeem-balance-key', { key: 'invalid' }, advertiser)).status, 400);
   const invalidCampaign = await post('/api/advertiser/campaigns', { headline: 'Offer', message: 'Details', link: 'javascript:alert(1)' }, advertiser);
   assert.equal(invalidCampaign.status, 400);
   const adRequest = await post('/api/advertiser/campaigns', { headline: 'Example offer', message: 'A short offer for customers.', link: 'https://example.com/offer' }, advertiser);
@@ -304,22 +321,22 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal(pendingCampaign.status, 'pending');
   assert.equal((await post(`/api/admin/campaigns/${pendingCampaign.id}/status`, { status: 'active' }, admin)).status, 400);
   assert.equal((await request('/api/advertiser/campaigns', { cookie: advertiser })).result.balance, 0);
-  assert.equal((await post('/api/advertiser/topups', { amount: 198 }, advertiser)).status, 400);
-  const topup = await post('/api/advertiser/topups', { amount: 500 }, advertiser);
-  assert.equal(topup.status, 200);
-  assert.ok(topup.result.requestId);
-  const adminTopups = (await request('/api/admin', { cookie: admin })).result.advertiserTransactions;
-  assert.equal(adminTopups.find(item => item.id === topup.result.requestId).status, 'pending');
-  assert.equal((await post(`/api/admin/advertiser-topups/${topup.result.requestId}`, { status: 'approved' }, admin)).status, 200);
-  assert.equal((await post(`/api/admin/advertiser-topups/${topup.result.requestId}`, { status: 'approved' }, admin)).status, 404);
+  assert.equal((await post('/api/advertiser/topups', { amount: 198 }, advertiser)).status, 410);
+  const balanceKeyRedemption = await post('/api/advertiser/redeem-balance-key', {
+    key: advertiserBalanceKey.result.keys[0].key
+  }, advertiser);
+  assert.equal(balanceKeyRedemption.status, 200);
+  assert.equal(balanceKeyRedemption.result.amount, 500);
+  assert.equal(balanceKeyRedemption.result.balance, 500);
+  assert.equal((await post('/api/advertiser/redeem-balance-key', {
+    key: advertiserBalanceKey.result.keys[0].key
+  }, advertiser)).status, 400);
+  const advertiserBalanceKeyHistory = (await request('/api/admin', { cookie: admin })).result.advertiserBalanceKeys;
+  assert.equal(advertiserBalanceKeyHistory[0].email, 'ads@example.com');
+  assert.ok(advertiserBalanceKeyHistory[0].used_at);
   const credited = await request('/api/advertiser/campaigns', { cookie: advertiser });
   assert.equal(credited.result.balance, 500);
   assert.equal(credited.result.transactions[0].status, 'approved');
-  const rejectedTopup = await post('/api/advertiser/topups', { amount: 250 }, advertiser);
-  assert.equal(rejectedTopup.status, 200);
-  assert.equal((await post(`/api/admin/advertiser-topups/${rejectedTopup.result.requestId}`, { status: 'rejected' }, admin)).status, 200);
-  assert.equal((await post(`/api/admin/advertiser-topups/${rejectedTopup.result.requestId}`, { status: 'approved' }, admin)).status, 404);
-  assert.equal((await request('/api/advertiser/campaigns', { cookie: advertiser })).result.balance, 500);
   assert.equal((await post(`/api/admin/campaigns/${pendingCampaign.id}/status`, { status: 'active' }, admin)).status, 200);
   const charged = await request('/api/advertiser/campaigns', { cookie: advertiser });
   assert.equal(charged.result.balance, 301);
@@ -366,6 +383,10 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 0);
   const withdrawal = (await request('/api/admin', { cookie: admin })).result.withdrawals[0];
+  const dismissedIssue = await post(`/api/withdrawals/${withdrawal.id}/complaint`, { message: 'I need help understanding this payout status.' }, first);
+  assert.equal(dismissedIssue.status, 201);
+  assert.equal((await post(`/api/admin/withdrawal-complaints/${dismissedIssue.result.complaintId}`, { status: 'dismissed' }, admin)).status, 200);
+  assert.equal((await request('/api/config')).result.payoutNotice, false);
   assert.equal((await post(`/api/admin/withdrawals/${withdrawal.id}`, { status: 'rejected' }, admin)).status, 200);
   assert.equal((await request('/api/me', { cookie: first })).result.balance, 1000);
   assert.equal((await post(`/api/admin/withdrawals/${withdrawal.id}`, { status: 'rejected' }, admin)).status, 400);
@@ -437,6 +458,28 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   await db.updateOne('users', { id: firstMe.id }, { $set: { balance: 1000 } });
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, first)).status, 200);
   const payoutRequest = (await db.find('withdrawals', { user_id: firstMe.id, status: 'pending' }, { sort: { id: -1 } }))[0];
+  const issueReport = await post(`/api/withdrawals/${payoutRequest.id}/complaint`, { message: 'My withdrawal is still pending and I need an update.' }, first);
+  assert.equal(issueReport.status, 201);
+  assert.equal((await post(`/api/withdrawals/${payoutRequest.id}/complaint`, { message: 'Another report for the same payout.' }, first)).status, 409);
+  assert.equal((await post(`/api/withdrawals/${payoutRequest.id}/complaint`, { message: 'I do not own this payout.' }, second)).status, 404);
+  assert.equal((await post(`/api/admin/withdrawal-complaints/${issueReport.result.complaintId}`, { status: 'verified' }, first)).status, 403);
+  assert.equal((await request('/api/config')).result.payoutNotice, false);
+  assert.equal((await request('/api/public/site')).result.payoutNotice, false);
+  let issueInWorkerData = (await request('/api/worker', { cookie: first })).result.withdrawals.find(item => item.id === payoutRequest.id);
+  assert.equal(issueInWorkerData.complaint.status, 'pending');
+  const adminIssue = (await request('/api/admin', { cookie: admin })).result.withdrawalComplaints[0];
+  assert.equal(adminIssue.message, 'My withdrawal is still pending and I need an update.');
+  assert.equal((await post(`/api/admin/withdrawal-complaints/${issueReport.result.complaintId}`, { status: 'invalid' }, admin)).status, 400);
+  assert.equal((await post(`/api/admin/withdrawal-complaints/${issueReport.result.complaintId}`, { status: 'verified' }, admin)).status, 200);
+  assert.equal((await request('/api/config')).result.payoutNotice, true);
+  const publicIssueNotice = (await request('/api/public/site')).result;
+  assert.equal(publicIssueNotice.payoutNotice, true);
+  assert.equal(Object.hasOwn(publicIssueNotice, 'withdrawalComplaints'), false);
+  assert.equal((await post(`/api/admin/withdrawal-complaints/${issueReport.result.complaintId}`, { status: 'verified' }, admin)).status, 409);
+  issueInWorkerData = (await request('/api/worker', { cookie: first })).result.withdrawals.find(item => item.id === payoutRequest.id);
+  assert.equal(issueInWorkerData.complaint.status, 'verified');
+  assert.equal((await post(`/api/admin/withdrawal-complaints/${issueReport.result.complaintId}`, { status: 'resolved' }, admin)).status, 200);
+  assert.equal((await request('/api/config')).result.payoutNotice, false);
   assert.equal((await post(`/api/admin/withdrawals/${payoutRequest.id}`, { status: 'paid' }, admin)).status, 400);
   assert.equal((await post(`/api/admin/withdrawals/${payoutRequest.id}`, { status: 'paid', transaction_id: 'UTR1234567890' }, admin)).status, 200);
   assert.equal((await post(`/api/admin/withdrawals/${payoutRequest.id}`, { status: 'paid', transaction_id: 'UTR1234567890' }, admin)).status, 400);
@@ -539,7 +582,6 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.equal((await post('/api/password', { current: 'a-secure-admin-password', password: '13579246' }, admin)).status, 400);
   assert.equal((await post('/api/password', { current: 'a-secure-admin-password', password: 'another-secure-admin-pass' }, admin)).status, 200);
   assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).status, 401);
-  assert.equal((await post('/api/admin/login', { mobile: '9000000000', password: 'another-secure-admin-pass' })).status, 200);
   const logoutLogin = await post('/api/admin/login', { mobile: '9000000000', password: 'another-secure-admin-pass' });
   assert.equal(logoutLogin.status, 200);
   assert.ok(logoutLogin.cookie);

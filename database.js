@@ -7,7 +7,8 @@ const names = [
   'withdrawals', 'webinars', 'webinar_requests', 'advertisers',
   'advertiser_campaigns', 'advertiser_transactions', 'password_reset_requests',
   'chat_threads', 'chat_messages', 'site_settings', 'customer_reviews', 'payout_proofs',
-  'coin_keys', 'coin_transactions', 'coin_price_history', 'jobs', 'job_applications'
+  'coin_keys', 'coin_transactions', 'coin_price_history', 'jobs', 'job_applications',
+  'advertiser_registration_keys', 'advertiser_balance_keys', 'withdrawal_complaints'
 ];
 
 function normalizeMongoUri(value) {
@@ -146,9 +147,12 @@ async function createMongoStore(uri, databaseName = 'worknest') {
     ['payout_proofs', { withdrawal_id: 1 }, { unique: true }],
     ['payout_proofs', { transaction_id_hash: 1 }, { unique: true }],
     ['coin_keys', { key_hash: 1 }, { unique: true }],
+    ['advertiser_registration_keys', { key_hash: 1 }, { unique: true }],
+    ['advertiser_balance_keys', { key_hash: 1 }, { unique: true }],
     ['coin_price_history', { date: 1, id: -1 }, {}],
     ['job_applications', { job_id: 1, user_id: 1 }, { unique: true }],
-    ['job_applications', { user_id: 1, id: -1 }, {}]
+    ['job_applications', { user_id: 1, id: -1 }, {}],
+    ['withdrawal_complaints', { withdrawal_id: 1 }, { unique: true }]
   ];
   try {
     await Promise.all(indexes.map(([name, key, options]) => database.collection(name).createIndex(key, options)));

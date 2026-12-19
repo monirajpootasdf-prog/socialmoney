@@ -92,6 +92,7 @@ dialog{border:0;border-radius:16px;padding:40px;width:min(480px,calc(100% - 32px
 .site-heading h1{font:800 clamp(32px,5vw,48px)/1.15 Manrope,Arial,sans-serif;letter-spacing:-1px;margin:8px 0 12px}
 .site-heading>p:last-child{color:var(--text-light);max-width:760px}
 .site-card{background:var(--white);border:1px solid var(--border);border-radius:14px;padding:24px;margin:0 0 16px}
+.payout-notice{max-width:1180px;margin:16px auto;padding:14px 18px;border:1px solid #f0c36d;border-radius:12px;background:#fff8e7;color:#694b12;font-weight:600}
 .site-card h2{margin:0 0 16px;font-size:20px}
 .site-card p{white-space:pre-line}
 .business-details{margin:0}

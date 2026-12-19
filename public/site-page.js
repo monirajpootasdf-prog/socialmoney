@@ -84,7 +84,9 @@ async function loadPage() {
     };
     document.title = `${titles[path] || 'Information'} | Social Money Nest`;
     document.querySelector('meta[name="description"]').content = descriptions[path] || 'Official information and customer support for Social Money Nest.';
-    pageRoot.innerHTML = renderPage(path, site);
+    pageRoot.innerHTML = `${site.payoutNotice
+      ? '<div class="payout-notice" role="status">A payout issue has been reported and verified by the site administrator. Please contact support if you need help with your withdrawal.</div>'
+      : ''}${renderPage(path, site)}`;
     if (path === '/faq') {
       const schema = {
         '@context': 'https://schema.org', '@type': 'FAQPage',
