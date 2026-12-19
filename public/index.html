@@ -8,6 +8,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script defer src="site.js"></script>
+  <script defer src="motion.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body class="app-loading">
@@ -43,28 +44,28 @@
             <rect width="400" height="350" fill="url(#bgGradient)" rx="20"/>
             
             <!-- Floating coins -->
-            <circle cx="80" cy="60" r="25" fill="url(#coinGradient)" opacity="0.9"/>
-            <text x="80" y="68" text-anchor="middle" font-size="20" font-weight="bold" fill="white">₹</text>
+            <g class="art-float"><circle cx="80" cy="60" r="25" fill="url(#coinGradient)" opacity="0.9"/>
+            <text x="80" y="68" text-anchor="middle" font-size="20" font-weight="bold" fill="white">₹</text></g>
             
-            <circle cx="300" cy="80" r="20" fill="#10b981" opacity="0.8"/>
-            <text x="300" y="87" text-anchor="middle" font-size="16" font-weight="bold" fill="white">$</text>
+            <g class="art-float art-float-2"><circle cx="300" cy="80" r="20" fill="#10b981" opacity="0.8"/>
+            <text x="300" y="87" text-anchor="middle" font-size="16" font-weight="bold" fill="white">$</text></g>
             
-            <circle cx="340" cy="200" r="22" fill="url(#coinGradient)" opacity="0.85"/>
-            <text x="340" y="208" text-anchor="middle" font-size="18" font-weight="bold" fill="white">₹</text>
+            <g class="art-float art-float-3"><circle cx="340" cy="200" r="22" fill="url(#coinGradient)" opacity="0.85"/>
+            <text x="340" y="208" text-anchor="middle" font-size="18" font-weight="bold" fill="white">₹</text></g>
             
             <!-- Upward arrow -->
             <g transform="translate(200, 100)">
-              <line x1="0" y1="80" x2="0" y2="0" stroke="#059669" stroke-width="4" stroke-linecap="round"/>
-              <polygon points="0,0 -8,-15 8,-15" fill="#059669"/>
+              <g class="art-rise"><line x1="0" y1="80" x2="0" y2="0" stroke="#059669" stroke-width="4" stroke-linecap="round"/>
+              <polygon points="0,0 -8,-15 8,-15" fill="#059669"/></g>
             </g>
             
             <!-- Wallet/Payment card -->
-            <rect x="60" y="180" width="90" height="60" rx="8" fill="#3b82f6" opacity="0.9"/>
+            <g class="art-float art-float-2"><rect x="60" y="180" width="90" height="60" rx="8" fill="#3b82f6" opacity="0.9"/>
             <rect x="65" y="185" width="80" height="8" fill="#93c5fd"/>
-            <circle cx="130" cy="220" r="8" fill="#93c5fd"/>
+            <circle cx="130" cy="220" r="8" fill="#93c5fd"/></g>
             
             <!-- Bars showing growth -->
-            <g>
+            <g class="art-bars">
               <rect x="250" y="260" width="20" height="40" fill="#10b981" rx="4"/>
               <rect x="280" y="240" width="20" height="60" fill="#34d399" rx="4"/>
               <rect x="310" y="220" width="20" height="80" fill="#6ee7b7" rx="4"/>
