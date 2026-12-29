@@ -7,9 +7,6 @@ const date = value => value ? new Date(value).toLocaleString('en-IN', { timeZone
 const shortDate = value => value ? new Date(value).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' }) : '—';
 const badge = value => `<span class="badge ${esc(value)}">${esc(({ pending: 'Pending', approved: 'Approved', rejected: 'Rejected', paid: 'Paid', expired: 'Inactive', blocked: 'Blocked', verified: 'Verified', active: 'Active', open: 'Open', closed: 'Closed', applied: 'Applied', reviewing: 'Reviewing', selected: 'Selected' })[value] || value)}</span>`;
 let config, me, data, tab = 'overview';
-let publicJobs = [];
-let publicJobsLoadError = '';
-let pendingJobsTabAfterLogin = false;
 let toastTimer;
 let publicChatTimer;
 let adminChatTimer;
@@ -64,7 +61,7 @@ function openAdvertiserAuth(mode) {
   if (!$('#advertiser-login-dialog').open) $('#advertiser-login-dialog').showModal();
 }
 function renderPlans() {
-  $('#plan-cards').innerHTML = config.plans.map((p, i) => `<article class="plan-card ${i === 3 || i === 4 ? 'featured' : ''}"><div class="plan-num">PLAN 0${i + 1}${i === 3 || i === 4 ? ' · POPULAR' : ''}</div><div class="plan-price">${money(p.price)}</div><span class="plan-label">PDF guide + online class included</span><div class="plan-divider"></div><div class="plan-detail"><span>Daily task limit</span><strong>Up to ${p.tasks}/day</strong></div><div class="plan-detail"><span>Maximum task rewards</span><strong>Up to ${money(p.daily)}/day</strong></div><div class="plan-detail"><span>Plan-matched jobs</span><strong>Apply when posted</strong></div><div class="plan-detail"><span>Direct referrer's reward*</span><strong>${money(Math.round(p.price * 0.05))} once</strong></div>${contact('Contact for Plan', `Hello, I want ${money(p.price)} plan information.`, 'button primary')}</article>`).join('');
+  $('#plan-cards').innerHTML = config.plans.map((p, i) => `<article class="plan-card ${i === 3 || i === 4 ? 'featured' : ''}"><div class="plan-num">PLAN 0${i + 1}${i === 3 || i === 4 ? ' · POPULAR' : ''}</div><div class="plan-price">${money(p.price)}</div><span class="plan-label">PDF guide + online class included</span><div class="plan-divider"></div><div class="plan-detail"><span>Daily task limit</span><strong>Up to ${p.tasks}/day</strong></div><div class="plan-detail"><span>Maximum task rewards</span><strong>Up to ${money(p.daily)}/day</strong></div><div class="plan-detail"><span>Direct referrer's reward*</span><strong>${money(Math.round(p.price * 0.05))} once</strong></div>${contact('Contact for Plan', `Hello, I want ${money(p.price)} plan information.`, 'button primary')}</article>`).join('');
 }
 function jobPaymentLabel(job) {
   return job.payment_timing === 'monthly'
@@ -73,22 +70,6 @@ function jobPaymentLabel(job) {
 }
 function jobPaymentTimingLabel(job) {
   return `${jobPaymentLabel(job)} · ${job.payment_timing === 'monthly' ? 'Monthly' : 'On completion'}`;
-}
-function jobDescription(value) {
-  return esc(value).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*\*/g, '');
-}
-function publicJobCard(job) {
-  return `<article class="job-card"><div class="eyebrow">Eligible plan · ${money(job.plan)}</div><h3>${esc(job.title)}</h3><p>${jobDescription(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div><button class="button primary" data-public-job-apply="${job.id}">Apply after login</button></article>`;
-}
-function renderPublicJobs() {
-  const container = $('#public-jobs-list');
-  if (!container) return;
-  if (publicJobsLoadError) container.innerHTML = `<p class="error">Job opportunities could not be loaded. Please refresh the page to try again.</p>`;
-  else if (!publicJobs.length) container.innerHTML = empty('No job opportunities are currently posted. Please check back later.');
-  else container.innerHTML = publicJobs.map(publicJobCard).join('');
-}
-function workerJobsView() {
-  return `<div class="panel"><h3>Opportunities for your ${money(me.plan)} plan</h3><p class="fineprint">Apply once to a job that matches your plan. Selection and earnings are not guaranteed; payment follows the schedule posted for the described work.</p><div class="job-list">${data.jobs.length ? data.jobs.map(job => `<article class="job-card"><div class="eyebrow">${money(job.plan)} plan · ${badge(job.status)}</div><h3>${esc(job.title)}</h3><p>${jobDescription(job.description)}</p><div class="job-payment">${esc(jobPaymentLabel(job))}</div>${job.application ? `<p>Your application: ${badge(job.application.status)}</p>` : job.status === 'open' ? `<button class="button primary" data-action="apply-job" data-id="${job.id}">Apply for this job</button>` : '<p class="fineprint">Applications are closed.</p>'}</article>`).join('') : empty('There are no opportunities for your plan right now.')}</div></div>`;
 }
 function stat(label, value) { return `<div class="stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`; }
 function empty(message = 'No information available yet.') { return `<p class="fineprint">${esc(message)}</p>`; }
@@ -148,7 +129,6 @@ function workerView() {
     ${data.campaigns.length ? `<div class="panel"><h3>Sponsored ads</h3><p class="fineprint">Viewing an ad marks you active for today.</p>${data.campaigns.map(ad => `<article class="campaign-card" data-campaign-id="${ad.id}"><span class="eyebrow">Sponsored · ${esc(ad.business_name)}</span><h3>${esc(ad.headline)}</h3><p>${esc(ad.message)}</p><a class="button light" href="${esc(ad.link)}" target="_blank" rel="noopener noreferrer">View offer ↗</a></article>`).join('')}</div>` : ''}`;
   if (tab === 'wallet') return `<div class="columns"><div class="panel"><h3>Withdrawal request</h3><div class="wallet-balance"><span>Available balance</span><strong>${money(me.balance)}</strong></div><p class="fineprint">Minimum withdrawal: ₹1,000. The amount is reserved from your balance when you request it and returned if the request is declined. Approved requests are processed within ${config.withdrawalWorkingDays} working days.</p><form class="form" data-form="withdraw"><label>Amount (₹)<input type="number" min="1000" step="1" name="amount" required></label><label>Method<select name="method"><option value="UPI">UPI</option><option value="bank">Bank account</option></select></label><label>UPI ID or account number, IFSC, and account name<textarea name="details" maxlength="300" required></textarea></label><button class="button primary">Submit request</button></form></div><div class="panel"><h3>Withdrawal history</h3><p class="fineprint">If a withdrawal is pending or marked paid but you have not received it, report the issue here. Reports are private to you and the admin; a public notice appears only after admin verification. Do not include an OTP, PIN, or password.</p>${table(['Date','Amount','Status','Note','Payout issue'], data.withdrawals.map(w => [esc(date(w.created_at)), esc(money(w.amount)), badge(w.status), esc(w.note || '—'), withdrawalIssueControl(w)]))}</div></div>${data.withdrawals.filter(w => w.review_pending).map(payoutReviewForm).join('')}${data.withdrawals.filter(w => w.review).map(customerReviewCard).join('')}<div class="panel"><h3>Earnings history</h3>${table(['Date','Type','Amount','Details'], data.ledger.map(l => [esc(date(l.created_at)), esc(l.kind), esc(money(l.amount)), esc(l.note)]))}</div>`;
   if (tab === 'coins') return coinDashboard();
-  if (tab === 'jobs') return workerJobsView();
   if (tab === 'learning') return `<div class="panel"><h3>Your learning materials</h3><p class="fineprint">${esc(data.training.description)}</p><div class="inline">${data.training.guideUrl ? `<a class="button light" href="${esc(data.training.guideUrl)}" target="_blank" rel="noopener noreferrer">Open PDF guide ↗</a>` : ''}${data.training.classUrl ? `<a class="button primary" href="${esc(data.training.classUrl)}" target="_blank" rel="noopener noreferrer">Join online class ↗</a>` : ''}</div>${!data.training.guideUrl && !data.training.classUrl ? '<p class="fineprint">Training links will appear here when the administrator adds them.</p>' : ''}</div>`;
   if (tab === 'webinars') return `<div class="panel"><h3>Webinars · ₹99</h3><p class="fineprint">Pay via WhatsApp first, then submit a request. The link will be available after the admin confirms payment.</p>${contact('Contact us to pay', `I want to pay ₹99 for a webinar. Mobile: ${me.mobile}`)}${data.webinars.length ? data.webinars.map(w => `<div class="item"><div class="item-head"><div><h4>${esc(w.title)}</h4><span class="list-meta">${esc(date(w.starts_at))}</span></div>${w.status ? badge(w.status) : ''}</div><div class="inline">${w.link ? `<a class="button primary" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">Open webinar ↗</a>` : !w.status ? `<button class="button light" data-action="webinar-request" data-id="${w.id}">Request payment confirmation</button>` : ''}</div></div>`).join('') : empty()}</div>`;
   return formsAccount();
@@ -234,7 +214,7 @@ function renderDashboard() {
   const isAdmin = me.role === 'admin';
   const isAdvertiser = me.role === 'advertiser';
   const mustChangePassword = me.role === 'worker' && me.must_change_password;
-  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['jobs','Jobs & applications'],['keys','Registration keys'],['coin-keys','Coin keys & points'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['withdrawal-complaints','Payout issues'],['site','Website, policies & reviews'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['chats','Live chat'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['jobs','Job opportunities'],['learning','Learning materials'],['wallet','Wallet'],['coins',`Coins (1 = ${money(config.coinPrice)})`],['webinars','Webinars'],['account','Account']];
+  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['jobs','Jobs & applications'],['keys','Registration keys'],['coin-keys','Coin keys & points'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['withdrawal-complaints','Payout issues'],['site','Website, policies & reviews'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['chats','Live chat'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['learning','Learning materials'],['wallet','Wallet'],['coins',`Coins (1 = ${money(config.coinPrice)})`],['webinars','Webinars'],['account','Account']];
   $('#dashboard').innerHTML = `<div class="dash-head"><div><div class="eyebrow">${isAdmin ? 'ADMIN WORKSPACE' : isAdvertiser ? 'ADVERTISER WORKSPACE' : 'WORKER WORKSPACE'}</div><h1>Hello, ${esc(me.name)} 👋</h1><p>${isAdmin ? 'Monitor your team and activity.' : isAdvertiser ? 'Create and track your ads.' : 'Your work and progress for today.'}</p></div><div class="dash-actions"><button class="button refresh-button" data-action="refresh">Refresh ↻</button><button class="button logout-button" data-action="logout">Log out</button></div></div>${mustChangePassword ? '<p class="fineprint">Your password was reset by an admin. Change it to continue.</p>' : ''}<nav class="dash-nav">${tabs.map(([id,label]) => `<button data-tab="${id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>${isAdmin ? adminView() : isAdvertiser ? (tab === 'account' ? formsAccount() : advertiserView()) : workerView()}`;
   clearInterval(adminChatTimer);
   clearInterval(workerReviewTimer);
@@ -380,22 +360,6 @@ document.addEventListener('click', async event => {
   if (event.target.closest('#advertiser-login-tab')) openAdvertiserAuth('login');
   if (event.target.closest('#advertiser-register-tab')) openAdvertiserAuth('register');
   if (event.target.closest('#close-notice, #notice-ok')) $('#notice-dialog').close();
-  const publicJobApply = event.target.closest('[data-public-job-apply]');
-  if (publicJobApply) {
-    if (me?.role === 'worker') {
-      pendingJobsTabAfterLogin = false;
-      tab = 'jobs';
-      renderDashboard();
-      $('#dashboard').scrollIntoView({ behavior: 'smooth' });
-    } else if (me) {
-      pendingJobsTabAfterLogin = false;
-      toast('Job applications are for member accounts on the listed plan.');
-    } else {
-      pendingJobsTabAfterLogin = true;
-      openAuth('login');
-    }
-    return;
-  }
   const tabButton = event.target.closest('[data-tab]');
   if (tabButton) { tab = tabButton.dataset.tab; renderDashboard(); }
   const button = event.target.closest('[data-action]');
@@ -430,12 +394,6 @@ document.addEventListener('click', async event => {
       $('#job-form-submit').textContent = 'Publish job';
       $('#cancel-job-edit').classList.add('hidden');
       button.disabled = false;
-      return;
-    }
-    if (action === 'apply-job') {
-      await api(`/api/jobs/${id}/apply`, 'POST', {});
-      await loadDashboard();
-      toast('Job application submitted.');
       return;
     }
     if (action === 'job-status') await api(`/api/admin/jobs/${id}/status`, 'POST', { status });
@@ -550,7 +508,7 @@ document.addEventListener('submit', async event => {
     }
     if (form.id === 'login-form') {
       await api('/api/login', 'POST', formObject(form));
-      $('#auth-dialog').close(); tab = pendingJobsTabAfterLogin ? 'jobs' : 'overview'; pendingJobsTabAfterLogin = false; await loadDashboard();
+      $('#auth-dialog').close(); tab = 'overview'; await loadDashboard();
       return;
     }
     if (form.id === 'advertiser-login-form') {
@@ -667,8 +625,8 @@ async function init() {
   retry.hidden = true;
   message.textContent = 'Checking your session…';
   try {
-    const [configResult, profileResult, jobsResult] = await Promise.allSettled([
-      api('/api/config'), api('/api/me'), api('/api/jobs')
+    const [configResult, profileResult] = await Promise.allSettled([
+      api('/api/config'), api('/api/me')
     ]);
     if (configResult.status === 'rejected') throw configResult.reason;
     config = configResult.value;
@@ -679,9 +637,6 @@ async function init() {
         ? 'A payout issue has been reported and verified by the site administrator. Please contact support if you need help with your withdrawal.'
         : '';
     }
-    if (jobsResult.status === 'fulfilled') publicJobs = jobsResult.value.jobs;
-    else publicJobsLoadError = jobsResult.reason.message;
-    renderPublicJobs();
     renderPlans();
     document.querySelectorAll('[data-open="coins"]').forEach(button => { button.textContent = `1 Coin = ${money(config.coinPrice)}`; });
     const coinPriceLabel = document.querySelector('#coin-current-price');
