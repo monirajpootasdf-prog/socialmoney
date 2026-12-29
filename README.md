@@ -46,6 +46,10 @@ Public customer reviews are accepted only from a worker account with a confirmed
 
 Workers can privately report an issue for a pending or paid withdrawal from Wallet. Admins can verify, dismiss, or resolve each report. A generic, anonymous payout-issue notice appears on public pages only while at least one report is verified and unresolved; report text and customer identity are never included in the public notice. Workers should not include passwords, PINs, or OTPs in reports.
 
+## Free member IDs
+
+From **Workers**, an admin can create an ID for someone who joins without payment. Free members get at most 1 task a day worth up to ₹10, only when the admin posts a task for "Free members"; approved rewards and referral income are real balance under the normal withdrawal rules. Their dashboard states that the ID is free. They do not get the PDF guide or class and never become inactive. To upgrade, the admin confirms payment and issues a normal registration key, which the member enters on their dashboard. Any referrer is paid commission at upgrade, not when the free ID is created.
+
 ## Member coins
 
 Registered members can buy coins with an admin-issued one-time key or convert Main Wallet funds at the current admin-set price. Admins manually manage the whole-rupee price; purchases and sales do not automatically change it. Members may sell coins at the current price, with proceeds credited to their Main Wallet and subject to existing withdrawal rules. Coin key purchases are locked to the price at issuance. Prices are INR; review applicable consumer and financial rules before offering the feature in additional countries.

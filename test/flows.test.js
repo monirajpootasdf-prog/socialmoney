@@ -637,3 +637,70 @@ test('second-level referrals earn 0.5 percent', async t => {
   assert.equal(updatedB.balance, 250);
   assert.equal(await db.count('ledger', { user_id: updatedA.id, kind: 'referral', note: 'Second-level referral: 9333333333' }), 1);
 });
+
+test('free member IDs get real withdrawable rewards and can upgrade', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-free-test-'));
+  const { app, db } = await createApp({ uploadDir: dir, db: createMemoryStore(), adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => { server.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body, cookie) => {
+    const response = await fetch(base + url, {
+      method, headers: { origin: base, 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: body && JSON.stringify(body)
+    });
+    return { status: response.status, result: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  };
+  const post = (url, body, cookie) => call('POST', url, body, cookie);
+  const get = (url, cookie) => call('GET', url, undefined, cookie);
+  const newKey = async plan => (await post('/api/admin/keys', { kind: 'registration', plan }, admin)).result.key;
+  const admin = (await post('/api/admin/login', { mobile: '9000000000', password: 'a-secure-admin-password' })).cookie;
+  await post('/api/register', { mobile: '9111111111', name: 'Sponsor', password: 'FirstPass123!', key: await newKey(999) });
+  const sponsor = await db.findOne('users', { mobile: '9111111111' });
+
+  const details = { name: 'Free Member', mobile: '9222222222', referral: sponsor.referral_code };
+  assert.equal((await post('/api/admin/free-members', details)).status, 401);
+  assert.equal((await post('/api/admin/free-members', { ...details, mobile: '123' }, admin)).status, 400);
+  assert.equal((await post('/api/admin/free-members', { ...details, referral: 'nope' }, admin)).status, 400);
+  const created = await post('/api/admin/free-members', details, admin);
+  assert.equal(created.status, 201);
+  assert.equal((await post('/api/admin/free-members', details, admin)).status, 409);
+  assert.equal((await db.findOne('users', { id: sponsor.id })).balance, 0);
+
+  const first = await post('/api/login', { mobile: details.mobile, password: created.result.temporaryPassword });
+  assert.equal((await get('/api/worker', first.cookie)).status, 403);
+  await post('/api/password', { current: created.result.temporaryPassword, password: 'MemberPass123!' }, first.cookie);
+  const member = (await post('/api/login', { mobile: details.mobile, password: 'MemberPass123!' })).cookie;
+  assert.equal((await post('/api/admin/free-members', { ...details, mobile: '9333333333' }, member)).status, 403);
+
+  await db.updateOne('users', { mobile: details.mobile }, { $set: { last_activity: '2020-01-01T00:00:00.000Z' } });
+  assert.equal((await get('/api/me', member)).result.expired, false);
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const task = { plan: '0', date, title: 'Free task', instructions: 'Do it', reward: 10, screenshot: false };
+  assert.equal((await post('/api/admin/tasks', { ...task, reward: 11 }, admin)).status, 400);
+  assert.equal((await post('/api/admin/tasks', { ...task, plan: '' }, admin)).status, 400);
+  assert.equal((await post('/api/admin/tasks', task, admin)).status, 200);
+  assert.equal((await post('/api/admin/tasks', { ...task, reward: 1 }, admin)).status, 400);
+  const work = (await get('/api/worker', member)).result;
+  assert.equal(work.tasks.length, 1);
+  assert.equal((await post(`/api/tasks/${work.tasks[0].id}/submit`, {}, member)).status, 200);
+  assert.equal((await get('/api/me', member)).result.balance, 0);
+  const submission = await db.findOne('submissions', { task_id: work.tasks[0].id });
+  assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved', note: '' }, admin)).status, 200);
+  assert.equal((await get('/api/me', member)).result.balance, 10);
+  await db.updateOne('users', { mobile: details.mobile }, { $set: { balance: 1010 } });
+  assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, member)).status, 200);
+
+  const key = await newKey(1999);
+  assert.equal((await post('/api/upgrade', { key: 'wrong' }, member)).status, 400);
+  assert.equal((await post('/api/upgrade', { key }, member)).result.plan, 1999);
+  const upgraded = (await get('/api/me', member)).result;
+  assert.equal(upgraded.plan, 1999);
+  assert.equal(upgraded.balance, 10);
+  assert.equal(upgraded.expired, false);
+  assert.equal((await db.findOne('users', { id: sponsor.id })).balance, 100);
+  assert.equal((await post('/api/upgrade', { key: await newKey(1999) }, member)).status, 400);
+  assert.equal((await post('/api/register', { mobile: '9444444444', name: 'Reuse', password: 'FirstPass123!', key })).status, 400);
+});

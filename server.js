@@ -42,6 +42,8 @@ const plans = [
   { price: 19999, tasks: 10, daily: 400 },
   { price: 49999, tasks: 20, daily: 1000 }
 ];
+// Free member IDs are created by the admin only; they get real, paid tasks and can upgrade with a plan key.
+const freePlan = { price: 0, tasks: 1, daily: 10 };
 const defaultSiteSettings = {
   founderName: '', legalEntity: '', registrationType: '', registrationNumber: '',
   officeAddress: '13 Stamford Road, Singapore 178905',
@@ -137,11 +139,25 @@ function temporaryPassword() {
 }
 const now = () => new Date().toISOString();
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-const expired = user => Date.now() - Date.parse(user.last_activity) >= 10 * 86400000;
+const expired = user => user.plan !== freePlan.price && Date.now() - Date.parse(user.last_activity) >= 10 * 86400000;
 const text = (value, max = 500) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max;
 const integer = value => Number.isSafeInteger(Number(value));
 const strongWorkerPassword = value => typeof value === 'string' && value.length >= 8 && value.length <= 200
   && /[a-z]/.test(value) && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9\s]/.test(value);
+async function creditReferralCommissions(tx, ref, planPrice, mobile, created) {
+  const commission = Math.round(planPrice * 0.05);
+  await tx.updateOne('users', { id: ref.id }, { $inc: { balance: commission } });
+  await tx.insert('ledger', { user_id: ref.id, kind: 'referral', amount: commission * 100, note: `Referral: ${mobile}`, created_at: created });
+  if (!ref.referred_by) return;
+  const grandReferrer = await tx.findOne('users', { id: ref.referred_by, role: 'worker' });
+  if (!grandReferrer) return;
+  const secondLevelCommission = Math.round(planPrice * 0.005);
+  await tx.updateOne('users', { id: grandReferrer.id }, { $inc: { balance: secondLevelCommission } });
+  await tx.insert('ledger', {
+    user_id: grandReferrer.id, kind: 'referral', amount: secondLevelCommission * 100,
+    note: `Second-level referral: ${mobile}`, created_at: created
+  });
+}
 function chatAnswer(message) {
   const lower = message.toLowerCase()
     .replace(/[?!.।]/g, ' ')
@@ -323,7 +339,7 @@ async function createApp(options = {}) {
   app.get('/api/config', async (req, res) => {
     const coin = await coinPriceInfo(db);
     res.json({
-      plans, whatsapp, withdrawalWorkingDays, coinPrice: coin.price,
+      plans, freePlan, whatsapp, withdrawalWorkingDays, coinPrice: coin.price,
       coinPriceChange: coin.dailyChange, coinPriceChangePercent: coin.dailyChangePercent,
       payoutNotice: (await db.count('withdrawal_complaints', { status: 'verified' })) > 0
     });
@@ -441,25 +457,7 @@ async function createApp(options = {}) {
       });
       await tx.updateOne('registration_keys', { id: registrationKey.id }, { $set: { user_id: user.id } });
       await tx.insert('ledger', { user_id: user.id, kind: 'income', amount: registrationKey.plan * 100, note: 'Plan registration', created_at: created });
-      if (ref) {
-        const commission = Math.round(registrationKey.plan * 0.05);
-        await tx.updateOne('users', { id: ref.id }, { $inc: { balance: commission } });
-        await tx.insert('ledger', { user_id: ref.id, kind: 'referral', amount: commission * 100, note: `Referral: ${mobile}`, created_at: created });
-        if (ref.referred_by) {
-          const grandReferrer = await tx.findOne('users', { id: ref.referred_by, role: 'worker' });
-          if (grandReferrer) {
-            const secondLevelCommission = Math.round(registrationKey.plan * 0.005);
-            await tx.updateOne('users', { id: grandReferrer.id }, { $inc: { balance: secondLevelCommission } });
-            await tx.insert('ledger', {
-              user_id: grandReferrer.id,
-              kind: 'referral',
-              amount: secondLevelCommission * 100,
-              note: `Second-level referral: ${mobile}`,
-              created_at: created
-            });
-          }
-        }
-      }
+      if (ref) await creditReferralCommissions(tx, ref, registrationKey.plan, mobile, created);
       return { ok: true };
     });
     if (result.error) return res.status(400).json(result);
@@ -610,8 +608,8 @@ async function createApp(options = {}) {
       }),
       training: {
         description: siteSettings.trainingDescription,
-        guideUrl: siteSettings.trainingGuideUrl,
-        classUrl: siteSettings.trainingClassUrl
+        guideUrl: user.plan === freePlan.price ? '' : siteSettings.trainingGuideUrl,
+        classUrl: user.plan === freePlan.price ? '' : siteSettings.trainingClassUrl
       },
       webinars: webinars.map(webinar => {
         const request = requestByWebinar.get(webinar.id);
@@ -625,7 +623,7 @@ async function createApp(options = {}) {
     });
   });
   app.post('/api/coins/redeem-key', auth, worker, async (req, res) => {
-    if (!planFor(req.user.plan) || !text(req.body.key, 100)) return res.status(400).json({ error: 'A registered member account and a valid purchase key are required.' });
+    if (!(planFor(req.user.plan) || req.user.plan === freePlan.price) || !text(req.body.key, 100)) return res.status(400).json({ error: 'A registered member account and a valid purchase key are required.' });
     const result = await db.transaction(async tx => {
       const keyRecord = await tx.findOne('coin_keys', { key_hash: hash(req.body.key.trim()), used_at: { $exists: false } });
       if (!keyRecord) return null;
@@ -762,6 +760,25 @@ async function createApp(options = {}) {
       price: advertiserAdPrice, status: 'pending', created_at: now()
     });
     res.json({ ok: true, campaign_id: campaign.id, message: 'Ad request submitted. ₹199 will be deducted from your balance after admin approves the ad.' });
+  });
+  app.post('/api/upgrade', auth, worker, async (req, res) => {
+    if (req.user.plan !== freePlan.price) return res.status(400).json({ error: 'Your account already has a paid plan.' });
+    if (!text(req.body.key, 100)) return res.status(400).json({ error: 'Enter a plan key.' });
+    const result = await db.transaction(async tx => {
+      const planKey = await tx.findOne('registration_keys', { key_hash: hash(req.body.key.trim()), kind: 'registration', used_at: { $exists: false } });
+      if (!planKey) return { error: 'The key is invalid or has already been used.' };
+      const created = now();
+      const consumedKey = await tx.updateOne('registration_keys', { id: planKey.id, used_at: { $exists: false } }, { $set: { used_at: created, user_id: req.user.id } });
+      if (!consumedKey.matchedCount) return { error: 'The key is invalid or has already been used.' };
+      const upgraded = await tx.updateOne('users', { id: req.user.id, plan: freePlan.price }, { $set: { plan: planKey.plan, last_activity: created } });
+      if (!upgraded.matchedCount) throw new Error('Free member upgrade failed after the plan key was checked.');
+      await tx.insert('ledger', { user_id: req.user.id, kind: 'income', amount: planKey.plan * 100, note: 'Plan upgrade from free ID', created_at: created });
+      const ref = req.user.referred_by && await tx.findOne('users', { id: req.user.referred_by, role: 'worker' });
+      if (ref) await creditReferralCommissions(tx, ref, planKey.plan, req.user.mobile, created);
+      return { ok: true, plan: planKey.plan };
+    });
+    if (result.error) return res.status(400).json(result);
+    res.json(result);
   });
   app.post('/api/renew', auth, worker, async (req, res) => {
     if (!expired(req.user)) return res.status(400).json({ error: 'Your account is already active.' });
@@ -1366,7 +1383,7 @@ async function createApp(options = {}) {
     const submittedLink = req.body.link === undefined ? '' : req.body.link;
     const link = typeof submittedLink === 'string' ? submittedLink.trim() : null;
     const validLink = link !== null && link.length <= 2048 && (!link || (URL.canParse(link) && new URL(link).protocol === 'https:'));
-    const plan = planFor(req.body.plan);
+    const plan = String(req.body.plan) === '0' ? freePlan : planFor(req.body.plan);
     const reward = Number(req.body.reward);
     if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date < today() || !text(title, 120) || !text(instructions, 2000) || !integer(reward) || reward < 1 || typeof screenshot !== 'boolean' || !validLink) return res.status(400).json({ error: 'Enter a valid plan, today or a future date, task details, rate, and optional HTTPS link.' });
     if (plan.price === 999 && reward !== 10) return res.status(400).json({ error: 'Each task in the ₹999 plan must have a ₹10 rate.' });
@@ -1536,6 +1553,27 @@ async function createApp(options = {}) {
       } });
     });
     res.json({ ok: true });
+  });
+  app.post('/api/admin/free-members', auth, admin, async (req, res) => {
+    const { name, mobile, referral } = req.body;
+    if (!text(name, 100) || !/^\d{10}$/.test(mobile || '') || (referral && !text(referral, 100))) return res.status(400).json({ error: 'Enter a name and a 10-digit mobile number.' });
+    if (await db.findOne('users', { mobile })) return res.status(409).json({ error: 'This mobile number is already registered.' });
+    const ref = referral ? await db.findOne('users', { referral_code: referral.trim(), role: 'worker' }) : null;
+    if (referral && !ref) return res.status(400).json({ error: 'The referral code is invalid.' });
+    const password = temporaryPassword();
+    const created = now();
+    try {
+      await db.insert('users', {
+        mobile, name: name.trim(), password: passwordHash(password), must_change_password: true, role: 'worker',
+        plan: freePlan.price, balance: 0, coin_balance: 0,
+        referral_code: crypto.randomBytes(6).toString('hex').toUpperCase(), referred_by: ref ? ref.id : null,
+        last_activity: created, notice: '', blocked: false, created_at: created
+      });
+    } catch (error) {
+      if (error?.code === 11000) return res.status(409).json({ error: 'This mobile number is already registered.' });
+      throw error;
+    }
+    res.status(201).json({ temporaryPassword: password });
   });
   app.post('/api/admin/users/:id/notice', auth, admin, async (req, res) => {
     if (typeof req.body.notice !== 'string' || req.body.notice.length > 500) return res.status(400).json({ error: 'Keep the notice under 500 characters.' });
