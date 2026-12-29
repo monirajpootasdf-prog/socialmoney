@@ -638,7 +638,7 @@ test('second-level referrals earn 0.5 percent', async t => {
   assert.equal(await db.count('ledger', { user_id: updatedA.id, kind: 'referral', note: 'Second-level referral: 9333333333' }), 1);
 });
 
-test('free member IDs get real withdrawable rewards and can upgrade', async t => {
+test('free member IDs earn only referral income and can upgrade', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worknest-free-test-'));
   const { app, db } = await createApp({ uploadDir: dir, db: createMemoryStore(), adminMobile: '9000000000', adminPassword: 'a-secure-admin-password' });
   const server = await new Promise(resolve => {
@@ -678,18 +678,16 @@ test('free member IDs get real withdrawable rewards and can upgrade', async t =>
   await db.updateOne('users', { mobile: details.mobile }, { $set: { last_activity: '2020-01-01T00:00:00.000Z' } });
   assert.equal((await get('/api/me', member)).result.expired, false);
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-  const task = { plan: '0', date, title: 'Free task', instructions: 'Do it', reward: 10, screenshot: false };
-  assert.equal((await post('/api/admin/tasks', { ...task, reward: 11 }, admin)).status, 400);
-  assert.equal((await post('/api/admin/tasks', { ...task, plan: '' }, admin)).status, 400);
+  const task = { plan: 999, date, title: 'Paid plan task', instructions: 'Do it', reward: 10, screenshot: false };
+  assert.equal((await post('/api/admin/tasks', { ...task, plan: 0 }, admin)).status, 400);
   assert.equal((await post('/api/admin/tasks', task, admin)).status, 200);
-  assert.equal((await post('/api/admin/tasks', { ...task, reward: 1 }, admin)).status, 400);
-  const work = (await get('/api/worker', member)).result;
-  assert.equal(work.tasks.length, 1);
-  assert.equal((await post(`/api/tasks/${work.tasks[0].id}/submit`, {}, member)).status, 200);
-  assert.equal((await get('/api/me', member)).result.balance, 0);
-  const submission = await db.findOne('submissions', { task_id: work.tasks[0].id });
-  assert.equal((await post(`/api/admin/submissions/${submission.id}`, { status: 'approved', note: '' }, admin)).status, 200);
-  assert.equal((await get('/api/me', member)).result.balance, 10);
+  assert.equal((await get('/api/worker', member)).result.tasks.length, 0);
+  const paidTask = await db.findOne('tasks', { title: task.title });
+  assert.equal((await post(`/api/tasks/${paidTask.id}/submit`, {}, member)).status, 404);
+  const referralCode = (await get('/api/me', member)).result.referral_code;
+  await post('/api/register', { mobile: '9555555555', name: 'Referred', password: 'FirstPass123!', key: await newKey(1999), referral: referralCode });
+  assert.equal((await get('/api/me', member)).result.balance, 100);
+  const sponsorBalance = (await db.findOne('users', { id: sponsor.id })).balance;
   await db.updateOne('users', { mobile: details.mobile }, { $set: { balance: 1010 } });
   assert.equal((await post('/api/withdrawals', { amount: 1000, method: 'UPI', details: 'id@upi' }, member)).status, 200);
 
@@ -700,7 +698,7 @@ test('free member IDs get real withdrawable rewards and can upgrade', async t =>
   assert.equal(upgraded.plan, 1999);
   assert.equal(upgraded.balance, 10);
   assert.equal(upgraded.expired, false);
-  assert.equal((await db.findOne('users', { id: sponsor.id })).balance, 100);
+  assert.equal((await db.findOne('users', { id: sponsor.id })).balance, sponsorBalance + 100);
   assert.equal((await post('/api/upgrade', { key: await newKey(1999) }, member)).status, 400);
   assert.equal((await post('/api/register', { mobile: '9444444444', name: 'Reuse', password: 'FirstPass123!', key })).status, 400);
 });

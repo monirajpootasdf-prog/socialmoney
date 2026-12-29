@@ -42,8 +42,8 @@ const plans = [
   { price: 19999, tasks: 10, daily: 400 },
   { price: 49999, tasks: 20, daily: 1000 }
 ];
-// Free member IDs are created by the admin only; they get real, paid tasks and can upgrade with a plan key.
-const freePlan = { price: 0, tasks: 1, daily: 10 };
+// Free member IDs are created by the admin only; they get no tasks, only referral income, and can upgrade with a plan key.
+const freePlan = { price: 0, tasks: 0, daily: 0 };
 const defaultSiteSettings = {
   founderName: '', legalEntity: '', registrationType: '', registrationNumber: '',
   officeAddress: '13 Stamford Road, Singapore 178905',
@@ -1383,7 +1383,7 @@ async function createApp(options = {}) {
     const submittedLink = req.body.link === undefined ? '' : req.body.link;
     const link = typeof submittedLink === 'string' ? submittedLink.trim() : null;
     const validLink = link !== null && link.length <= 2048 && (!link || (URL.canParse(link) && new URL(link).protocol === 'https:'));
-    const plan = String(req.body.plan) === '0' ? freePlan : planFor(req.body.plan);
+    const plan = planFor(req.body.plan);
     const reward = Number(req.body.reward);
     if (!plan || !/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date || date < today() || !text(title, 120) || !text(instructions, 2000) || !integer(reward) || reward < 1 || typeof screenshot !== 'boolean' || !validLink) return res.status(400).json({ error: 'Enter a valid plan, today or a future date, task details, rate, and optional HTTPS link.' });
     if (plan.price === 999 && reward !== 10) return res.status(400).json({ error: 'Each task in the ₹999 plan must have a ₹10 rate.' });

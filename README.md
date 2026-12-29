@@ -48,7 +48,7 @@ Workers can privately report an issue for a pending or paid withdrawal from Wall
 
 ## Free member IDs
 
-From **Workers**, an admin can create an ID for someone who joins without payment. Free members get at most 1 task a day worth up to ₹10, only when the admin posts a task for "Free members"; approved rewards and referral income are real balance under the normal withdrawal rules. Their dashboard states that the ID is free. They do not get the PDF guide or class and never become inactive. To upgrade, the admin confirms payment and issues a normal registration key, which the member enters on their dashboard. Any referrer is paid commission at upgrade, not when the free ID is created.
+From **Workers**, an admin can create an ID for someone who joins without payment. Free members get no tasks and no task income; they earn only referral income, under the normal withdrawal rules. Their dashboard states this clearly. They do not get the PDF guide or class and never become inactive. To upgrade, the admin confirms payment and issues a normal registration key, which the member enters on their dashboard. Any referrer is paid commission at upgrade, not when the free ID is created.
 
 ## Member coins
 
