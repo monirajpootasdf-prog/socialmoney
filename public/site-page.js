@@ -12,25 +12,11 @@ const rupees = value => `₹${Number(value).toLocaleString('en-IN')}`;
 function policySection(title, body) {
   return `<section class="site-card"><h2>${title}</h2>${body
     ? `<div class="policy-copy">${escapeHtml(body)}</div>`
-    : '<p>This information has not been published yet. Please check back later or contact the business using the details on the About page.</p>'}</section>`;
+    : '<p>This information has not been published yet. Please check back later or contact support.</p>'}</section>`;
 }
 
 function renderPage(path, site) {
   const { settings, faqs, reviews, payouts } = site;
-  const rows = [
-    ['Founder', settings.founderName],
-    ['Legal business name', settings.legalEntity],
-    ['Registration type', settings.registrationType],
-    ['Registration number', settings.registrationNumber],
-    ['Business / correspondence address', settings.officeAddress],
-    ['Phone', settings.phone],
-    ['Email', settings.email]
-  ].filter(([, value]) => value);
-  if (path === '/about') {
-    return `<div class="site-heading"><p class="eyebrow">ABOUT</p><h1>About Social Money Nest</h1><p>Business identity and contact information published by the site administrator.</p></div>
-      <section class="site-card">${rows.length ? `<dl class="business-details">${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>` : '<p>Business details have not been published yet.</p>'}</section>
-      ${socialLinks(settings)}`;
-  }
   if (path === '/privacy-policy') return `<div class="site-heading"><p class="eyebrow">POLICY</p><h1>Privacy Policy</h1></div>${policySection('Privacy Policy', settings.privacyPolicy)}`;
   if (path === '/terms') return `<div class="site-heading"><p class="eyebrow">POLICY</p><h1>Terms and Conditions</h1></div>${policySection('Terms and Conditions', settings.terms)}`;
   if (path === '/refund-policy') return `<div class="site-heading"><p class="eyebrow">POLICY</p><h1>Refund Policy</h1></div>${policySection('Refund Policy', settings.refundPolicy)}`;
@@ -52,16 +38,6 @@ function renderPage(path, site) {
   return '<section class="site-card"><h1>Page not found</h1><a href="/">Return to the website</a></section>';
 }
 
-function socialLinks(settings) {
-  const profiles = [
-    ['Instagram', settings.socialInstagram, '◎'], ['Facebook', settings.socialFacebook, 'f'],
-    ['YouTube', settings.socialYoutube, '▶'], ['LinkedIn', settings.socialLinkedin, 'in'], ['X', settings.socialX, 'X']
-  ].filter(([, url]) => url);
-  return profiles.length
-    ? `<section class="site-card"><h2>Official social profiles</h2><div class="social-links">${profiles.map(([label, url, glyph]) => `<a class="social-profile-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="${label} official profile" title="${label}"><span aria-hidden="true">${glyph}</span></a>`).join('')}</div></section>`
-    : '<section class="site-card"><h2>Official social profiles</h2><p>No official profile links have been published yet.</p></section>';
-}
-
 async function loadPage() {
   try {
     const response = await fetch('/api/public/site', { cache: 'no-store' });
@@ -69,12 +45,11 @@ async function loadPage() {
     const site = await response.json();
     const path = location.pathname.replace(/\/+$/, '') || '/';
     const titles = {
-      '/about': 'About', '/privacy-policy': 'Privacy Policy', '/terms': 'Terms and Conditions',
+      '/privacy-policy': 'Privacy Policy', '/terms': 'Terms and Conditions',
       '/refund-policy': 'Refund Policy',
       '/faq': 'Frequently Asked Questions', '/reviews': 'Customer Reviews', '/payouts': 'Payout Records'
     };
     const descriptions = {
-      '/about': 'See Social Money Nest founder, legal business and contact details published by the administrator.',
       '/privacy-policy': 'Read the Social Money Nest privacy policy and how personal information is handled.',
       '/terms': 'Read the terms and conditions for Social Money Nest plans, tasks and payouts.',
       '/refund-policy': 'Read the Social Money Nest refund policy and contact details.',

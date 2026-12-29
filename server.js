@@ -1679,8 +1679,10 @@ async function createApp(options = {}) {
     const page = user?.role === 'admin' ? 'index.html' : 'admin.html';
     res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'public', page));
   });
+  // The About page was removed; send old links to the homepage.
+  app.get('/about', (req, res) => res.redirect('/'));
   app.get([
-    '/about', '/privacy-policy', '/terms', '/refund-policy',
+    '/privacy-policy', '/terms', '/refund-policy',
     '/faq', '/reviews', '/payouts'
   ], (req, res) => {
     res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, 'public', 'site-page.html'));

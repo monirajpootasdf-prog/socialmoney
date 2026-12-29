@@ -88,8 +88,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   assert.match(homeHtml, /id="forgot-password-button"/);
   assert.match(homeHtml, /id="password-reset-request-form"/);
   assert.doesNotMatch(homeHtml, /Admin Login|href="\/admin"/);
-  assert.match(homeHtml, /id="job-opportunities"/);
-  assert.match(homeHtml, /eligible plan, payment amount/);
+  assert.doesNotMatch(homeHtml, /id="job-opportunities"|href="\/about"/);
   const publicAppResponse = await fetch(base + '/app.js');
   assert.equal(publicAppResponse.status, 200);
   const publicAppScript = await publicAppResponse.text();
@@ -449,7 +448,7 @@ test('registration, task review, withdrawal, renewal and webinar flows', async t
   const workerTraining = (await request('/api/worker', { cookie: first })).result.training;
   assert.equal(workerTraining.guideUrl, 'https://cdn.example.com/guide.pdf');
   assert.equal(workerTraining.classUrl, 'https://classes.example.com/session');
-  for (const route of ['/about', '/privacy-policy', '/terms', '/refund-policy', '/faq', '/reviews', '/payouts']) {
+  for (const route of ['/privacy-policy', '/terms', '/refund-policy', '/faq', '/reviews', '/payouts']) {
     const page = await fetch(base + route);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /site-page\.js/);
