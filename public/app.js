@@ -234,7 +234,7 @@ function renderDashboard() {
   const isAdmin = me.role === 'admin';
   const isAdvertiser = me.role === 'advertiser';
   const mustChangePassword = me.role === 'worker' && me.must_change_password;
-  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['jobs','Jobs & applications'],['keys','Registration keys'],['coin-keys','Coin keys & points'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['withdrawal-complaints','Payout issues'],['site','Website, policies & reviews'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['chats','Live chat'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['jobs','Job opportunities'],['learning','Learning materials'],['wallet','Wallet'],['coins',`Coins · ${money(config.coinPrice)}`],['webinars','Webinars'],['account','Account']];
+  const tabs = mustChangePassword ? [['account','Change password']] : isAdmin ? [['overview','Dashboard'],['jobs','Jobs & applications'],['keys','Registration keys'],['coin-keys','Coin keys & points'],['tasks','Manage tasks'],['reviews','Task review'],['withdrawals','Withdrawals'],['withdrawal-complaints','Payout issues'],['site','Website, policies & reviews'],['workers','Workers'],['advertisers','Advertisers & ads'],['webinars','Webinars'],['chats','Live chat'],['ledger','Ledger'],['account','Account']] : isAdvertiser ? [['campaigns','My ads'],['account','Account']] : [['overview','My tasks'],['jobs','Job opportunities'],['learning','Learning materials'],['wallet','Wallet'],['coins',`Coins (1 = ${money(config.coinPrice)})`],['webinars','Webinars'],['account','Account']];
   $('#dashboard').innerHTML = `<div class="dash-head"><div><div class="eyebrow">${isAdmin ? 'ADMIN WORKSPACE' : isAdvertiser ? 'ADVERTISER WORKSPACE' : 'WORKER WORKSPACE'}</div><h1>Hello, ${esc(me.name)} 👋</h1><p>${isAdmin ? 'Monitor your team and activity.' : isAdvertiser ? 'Create and track your ads.' : 'Your work and progress for today.'}</p></div><div class="dash-actions"><button class="button refresh-button" data-action="refresh">Refresh ↻</button><button class="button logout-button" data-action="logout">Log out</button></div></div>${mustChangePassword ? '<p class="fineprint">Your password was reset by an admin. Change it to continue.</p>' : ''}<nav class="dash-nav">${tabs.map(([id,label]) => `<button data-tab="${id}" class="${tab === id ? 'active' : ''}">${label}</button>`).join('')}</nav>${isAdmin ? adminView() : isAdvertiser ? (tab === 'account' ? formsAccount() : advertiserView()) : workerView()}`;
   clearInterval(adminChatTimer);
   clearInterval(workerReviewTimer);
@@ -683,7 +683,7 @@ async function init() {
     else publicJobsLoadError = jobsResult.reason.message;
     renderPublicJobs();
     renderPlans();
-    document.querySelectorAll('[data-open="coins"]').forEach(button => { button.textContent = `Coins · ${money(config.coinPrice)}`; });
+    document.querySelectorAll('[data-open="coins"]').forEach(button => { button.textContent = `1 Coin = ${money(config.coinPrice)}`; });
     const coinPriceLabel = document.querySelector('#coin-current-price');
     if (coinPriceLabel) coinPriceLabel.textContent = money(config.coinPrice);
     const coinPriceChangeLabel = document.querySelector('#coin-price-daily-change');
